@@ -34,3 +34,9 @@ Enter a GitHub username: which projects merged that account's pull requests, how
 ## Search engines
 
 `/`, `/guide` and `/privacy` are in `sitemap.xml` and may be indexed; change `lastmod` there with the text. `/u/<login>` and `/r/<owner>/<project>` stay `noindex`: people did not ask to be in search results. The `<hex>.txt` in `public/` is the public IndexNow key.
+
+## License and name
+
+The code is under the [MIT license](LICENSE): use it, change it, and run your own copy. The letters in `src/card-font.bin` come from Inter, under the SIL Open Font License (`src/card-font-OFL.txt`).
+
+The name Machcone and its logos and icons are not offered under the MIT license. That covers `public/brand/` and the logo shapes in `src/card.js` and `src/card-font.bin`. You may use them to refer to this project. Please give a copy of your own another name and logo, and do not present it as this one.
