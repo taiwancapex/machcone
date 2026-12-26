@@ -17,7 +17,7 @@ const RULES = {
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
-  since: 1798280137660, // pages do not show maps made before this, because they lack a part that was added then: move it when a map gets a new part
+  since: 1798280137660, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
 };
 class Pause extends Error {}                       // this alarm has used its calls; go on in the next one
 class Later extends Error { constructor(until) { super("GitHub asked to wait"); this.until = until; } }
@@ -39,7 +39,7 @@ async function readJson(r) {
 /** One object holds the queue, the finished maps and the accounts that opted out, so only a few maps are made at a time. */
 export class Desk extends DurableObject {
   constructor(ctx, env) {
-    super(ctx, env); this.sql = ctx.storage.sql; this.line = null;
+    super(ctx, env); this.sql = ctx.storage.sql; this.line = null; this.since = +(env.SINCE || RULES.since);
     for (const t of ["maps(login TEXT PRIMARY KEY, id INTEGER, at INTEGER, body TEXT, brief TEXT) WITHOUT ROWID",
       // The pages of projects. A key with a slash is a project, in this table and in the queue.
       "projects(repo TEXT PRIMARY KEY, owner INTEGER, at INTEGER, body TEXT) WITHOUT ROWID",
@@ -69,14 +69,18 @@ export class Desk extends DurableObject {
   look(login, after = 0) {
     const key = login.toLowerCase(), now = Date.now();
     if (this.blocked(key)) return says(410, BLOCKED);
-    const map = key.includes("/") ? this.one("SELECT body FROM projects WHERE repo=? AND at>? AND at>?", key, after, now - RULES.keep) : this.one("SELECT body FROM maps WHERE login=? AND at>? AND at>?", key, after, Math.max(RULES.since, now - RULES.keep));
+    const map = key.includes("/") ? this.one("SELECT body FROM projects WHERE repo=? AND at>? AND at>?", key, after, now - RULES.keep) : this.one("SELECT body FROM maps WHERE login=? AND at>? AND at>?", key, after, Math.max(this.since, now - RULES.keep));
     if (map) return { code: 200, body: map.body };
+    const old = !after && this.outdated(key); if (old) return { code: 200, body: `{"old":true,${old.body.slice(1)}` };
     const job = this.one("SELECT * FROM jobs WHERE login=?", key);
     if (job?.code && job.at > now - RULES.failed) return says(job.code, job.error);
     if (job && !job.code) { const ahead = Math.max(0, this.waiting().indexOf(key)), resting = this.resting() > now;
       return { code: 202, body: JSON.stringify({ ahead, say: ahead ? null : job.say, resting, wait: resting ? 60 : Math.min(60, 3 + ahead * 6) }) }; }
     return says(404, "No map yet.", { missing: true });
   }
+
+  /** A map from before the last change of what maps hold. It stays on the page until the new one is done. */
+  outdated(key) { return this.one("SELECT body FROM maps WHERE login=? AND at<=? AND at>?", key, this.since, Date.now() - RULES.keep); }
 
   /** The few words of a finished map for a card or a link preview. A card that is still looked at keeps its map up to date. */
   async brief(login, refresh) {
@@ -109,8 +113,9 @@ export class Desk extends DurableObject {
   async start(login, ip, since) {
     const key = login.toLowerCase();
     if (this.waiting().length >= RULES.queue) return this.count("queue-full"), says(503, "The queue is full. Try again in an hour.");
-    const wide = network(ip), rules = [["map", ip, HOUR, RULES.perHour], ["map", ip, DAY, RULES.perDay], ...(wide ? [["net", wide, HOUR, RULES.perNetwork]] : [])];
-    if (!await this.spend(rules)) { this.count("over-limit"); await this.plan(); return says(429, "You have asked for several new maps. Finished maps stay open; new ones are possible again in an hour."); }
+    // Our own change made this map old, so the visitor does not pay for the new one, unless many are waiting.
+    const ours = this.outdated(key) && this.waiting().length < RULES.cardQueue, wide = network(ip), rules = [["map", ip, HOUR, RULES.perHour], ["map", ip, DAY, RULES.perDay], ...(wide ? [["net", wide, HOUR, RULES.perNetwork]] : [])];
+    if (!ours && !await this.spend(rules)) { this.count("over-limit"); await this.plan(); return says(429, "You have asked for several new maps. Finished maps stay open; new ones are possible again in an hour."); }
     // Another request may have come in while the address was hashed.
     if (!this.one("SELECT 1 FROM jobs WHERE login=? AND code IS NULL", key)) { this.enqueue(key); this.count("asked"); }
     await this.plan(); return this.look(login, since);
@@ -118,7 +123,7 @@ export class Desk extends DurableObject {
 
   /** A map younger than a day is made again only if GitHub now counts other merged work than the map does. Anybody may ask, since all of it is public. */
   async renew(login, ip) {
-    const key = login.toLowerCase(), map = this.one("SELECT at, brief FROM maps WHERE login=? AND at>?", key, Math.max(RULES.since, Date.now() - RULES.keep));
+    const key = login.toLowerCase(), map = this.one("SELECT at, brief FROM maps WHERE login=? AND at>?", key, Math.max(this.since, Date.now() - RULES.keep));
     if (!map || map.at <= Date.now() - RULES.fresh) return this.ask(login, ip);
     const is = this.look(login, map.at); if (is.code !== 404) return is; // opted out, being made already, or just failed
     if (this.resting() > Date.now()) return says(503, "GitHub's hourly limit is used up. Try again later.");
@@ -172,7 +177,7 @@ export class Desk extends DurableObject {
   /** The examples on the front page open at once: their maps are made again every week. */
   examples() { const old = Date.now() - RULES.cardAge; if (this.waiting().length >= RULES.cardQueue) return;
     for (const u of (this.env.EXAMPLES || "").split(" ").filter(u => validLogin(u) || validRepo(u))) { const key = u.toLowerCase();
-      if (!this.blocked(key) && !this.one("SELECT 1 FROM maps WHERE login=? AND at>? UNION ALL SELECT 1 FROM projects WHERE repo=? AND at>?", key, Math.max(old, RULES.since), key, old) && !this.one("SELECT 1 FROM jobs WHERE login=?", key)) this.enqueue(key); } }
+      if (!this.blocked(key) && !this.one("SELECT 1 FROM maps WHERE login=? AND at>? UNION ALL SELECT 1 FROM projects WHERE repo=? AND at>?", key, Math.max(old, this.since), key, old) && !this.one("SELECT 1 FROM jobs WHERE login=?", key)) this.enqueue(key); } }
   tidy() { const now = Date.now();
     this.sql.exec("DELETE FROM maps WHERE at<?", now - RULES.keep); this.sql.exec("DELETE FROM projects WHERE at<?", now - RULES.keep); this.sql.exec("DELETE FROM deps WHERE at<?", now - RULES.deps); this.sql.exec("DELETE FROM asks WHERE at<?", now - DAY); this.sql.exec("DELETE FROM days WHERE day<?", new Date(now - RULES.countDays * DAY).toISOString().slice(0, 10));
     this.sql.exec("DELETE FROM salts WHERE day<?", Math.floor(now / DAY) - 1); this.jobs("DELETE FROM jobs WHERE code IS NOT NULL AND at<?", now - RULES.failed); }

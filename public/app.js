@@ -17,16 +17,16 @@ $("#any").onclick = () => { const all = [...document.querySelectorAll(".tries a"
 $("#u").value = login || repo || "";
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), get = async (q, o) => { const r = await fetch(q, o); return [r.status, await r.json()]; };
-/** Shows the map of an account or the page of a project, or asks for one and follows it through the queue. `after` asks for one that is newer than that. */
+/** Shows the map of an account or the page of a project, or asks for one and follows it through the queue. `after` asks for one that is newer than that; the one on the page stays there until it is done, or if it fails. */
 async function load(u, after = 0) {
-  const st = $("#status"), say = t => { if (st.textContent !== t) st.textContent = t; }; $("#intro").hidden = true; $("#map").hidden = $("#project").hidden = true; st.hidden = false; say(`Reading ${u}`);
+  const st = after && !u.includes("/") ? $("#news") : $("#status"), say = t => { if (st.textContent !== t) st.textContent = t; }; $("#intro").hidden = true; st.hidden = false; if (!after) $("#map").hidden = $("#project").hidden = true; say(`Reading ${u}`);
   const key = u.includes("/") ? "r" : "u", q = `/api/map?${key}=${encodeURIComponent(u)}&after=${after}`; let misses = 0, asked = false;
   for (;;) {
     let code, d = null; try { [code, d] = await get(q);
       if (code === 404 && d.missing && !asked) { [code, d] = await get("/api/map", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [key]: u }) }); if (code !== 202 && code !== 200) return say(d.error); asked = true; if (code === 200) continue; }
       misses = 0;
     } catch { code = 0; if (++misses > 5) return say("The connection was lost. Reload the page to go on; your place in the queue is kept."); }
-    if (code === 200) { if (key === "r") project(d, at => load(u, at)); else show(d); st.hidden = true; return; }
+    if (code === 200) { st.textContent = ""; $("#status").hidden = true; if (key === "r") project(d, at => load(u, at)); else show(d); return; }
     if (code === 429) { await wait(15000); continue; } // many people behind one address
     if (code && code !== 202) return say(d.error);
     if (code) say(d.resting ? "GitHub's hourly limit is used up. This map goes on by itself; you can close the page and come back." : d.ahead ? `${s(d.ahead, "map")} ahead of this one. You can close the page and come back.` : `${d.say}. ${key === "r" ? "A new page takes up to a few minutes." : "A new map takes a few minutes."}`);
@@ -38,11 +38,13 @@ async function load(u, after = 0) {
 function age(d) {
   const at = Date.parse(d.at), old = () => Date.now() - at >= 864e5, b = $("#again"), news = $("#news"), label = () => b.textContent = old() ? "Read this account again" : "Check for new merged work";
   $("#read").textContent = `Read on ${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.`; news.textContent = ""; label(); b.disabled = false;
+  const newer = async () => { b.disabled = true; b.textContent = "Updating"; await load(d.login, at); if (b.textContent === "Updating") { label(); b.disabled = false; } }; // still so only if no newer map came
+  if (d.old) return void newer(); // made before a change of what maps hold
   b.onclick = async () => {
-    if (old()) return load(d.login, at);
+    if (old()) return newer();
     b.disabled = true; b.textContent = "Checking"; news.textContent = "";
     try { const [code, r] = await get("/api/renew", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ u: d.login }) });
-      if (code === 202 || (code === 200 && !r.same)) return load(d.login, at);
+      if (code === 202 || (code === 200 && !r.same)) return newer();
       news.textContent = r.same ? "No new merged work since then." : r.error;
     } catch { news.textContent = "The connection was lost. Try again."; }
     label(); b.disabled = false; };

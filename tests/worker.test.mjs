@@ -4,7 +4,7 @@ import http from "node:http"; import { spawn, execSync } from "node:child_proces
 import { visitor } from "../src/visitor.js";
 const free = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-let base, child, fake, dir, log = "";
+let base, start, child, fake, dir, log = "";
 const seen = { gql: 0, deps: 0, most: 0, now: 0, auth: new Set() }, gists = {}, merged = {}, broken = new Set(); let limited = 0, hold = null, pace = 0; const came = {};
 const id = l => [...l].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7);
 
@@ -33,9 +33,10 @@ before(async () => {
     end(200, { versions: ["1.0.0", "2.0.0", "3.0.0"].map((version, i) => ({ versionKey: { version }, isDefault: i === 2, publishedAt: `202${i}` })) });
   }); });
   const fp = await free(), wp = await free(); await new Promise(r => fake.listen(fp, "127.0.0.1", r)); dir = mkdtempSync(path.join(os.tmpdir(), "machcone-")); base = `http://127.0.0.1:${wp}`;
-  child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token"], { shell: true, env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
+  start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   child.stdout.on("data", c => log += c); child.stderr.on("data", c => log += c);
-  for (let i = 0; i < 360; i++) { try { if ((await fetch(base + "/robots.txt")).ok) return; } catch {} await wait(500); } throw new Error("wrangler did not start\n" + log);
+  for (let i = 0; i < 360; i++) { try { if ((await fetch(base + "/robots.txt")).ok) return; } catch {} await wait(500); } throw new Error("wrangler did not start\n" + log); };
+  await start();
 });
 after(async () => { try { process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : child.kill(); } catch {} fake.closeAllConnections(); fake.close();
   for (let i = 0; i < 20; i++) try { rmSync(dir, { recursive: true, force: true }); break; } catch { await wait(300); } });
@@ -146,3 +147,13 @@ test("a flood from one visitor is turned away", async () => { const all = []; fo
 test("checks for new merged work keep the map when GitHub does not answer", async () => {
   const ip = "198.51.100.43"; await call("/api/map", { u: "frail" }, { ip }); await done("frail"); limited = 1; assert.equal((await call("/api/renew", { u: "frail" }, { ip }))[0], 502); limited = 0;
   assert.equal((await call("/api/renew", { u: "frail" }, { ip }))[0], 503); assert.equal((await look("frail"))[0], 200); });
+
+// Last, because it starts the Worker again on the same data, as a deploy that moves RULES.since does.
+test("after a change of what maps hold, the old map stays open and its successor costs the visitor nothing", { timeout: 240000 }, async () => {
+  const [, was] = await look("alice"), at = Date.parse(was.at); assert.equal(was.old, undefined); const kill = () => process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : child.kill();
+  kill(); await wait(2000); await start("--var", `SINCE:${Date.now()}`); limited = 0;
+  const ip = "198.51.100.77"; let c, d; for (let i = 0; i < 10; i++) await call("/api/map", { u: "used" + i }, { ip }); assert.equal((await call("/api/map", { u: "usedx" }, { ip }))[0], 429); await done("used9");
+  [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal(d.at, was.at);
+  let go; hold = new Promise(r => go = r); assert.equal((await call("/api/map", { u: "alice" }, { ip }))[0], 202);
+  [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal((await look("alice&after=" + at))[0], 202); hold = null; go();
+  for (let i = 0; i < 200 && ([c, d] = await look("alice&after=" + at))[0] === 202; i++) await wait(150); assert.equal(c, 200); assert.equal(d.old, undefined); assert.ok(Date.parse(d.at) > at); });
