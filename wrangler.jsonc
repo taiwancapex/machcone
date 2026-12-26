@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "machcone",
+  "main": "src/index.js",
+  "compatibility_date": "2026-05-01",
+  // Only our own error lines: invocation logs would record who looked at whom.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // Deploying creates the DNS record and certificate.
+  "routes": [{ "pattern": "machcone.taiwancapex.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/"] },
+  "vars": { "GITHUB_URL": "https://api.github.com/graphql", "DEPS_URL": "https://api.deps.dev",
+    // The accounts and projects on the front page (a test compares them). Take one out of both if it opts out.
+    "EXAMPLES": "sindresorhus antfu simonw tiangolo charliermarsh dtolnay BurntSushi epage chalk/chalk pallets/click serde-rs/serde" },
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
+  // namespace_id must be unique within the Cloudflare account; Nullcline uses 380401 to 380404.
+  "ratelimits": [{ "name": "API_LIMITER", "namespace_id": "380501", "simple": { "limit": 120, "period": 60 } },
+    { "name": "CARD_LIMITER", "namespace_id": "380502", "simple": { "limit": 600, "period": 60 } }]
+}

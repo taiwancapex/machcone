@@ -1,0 +1,36 @@
+# Machcone
+
+Live site: https://machcone.taiwancapex.com (trial since 2026-12-26)
+
+Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` for 32 px and below, with one wave in place of two, and `tab.svg` with `icon-64.png` and `icon-180.png`, the same on the dark blue of the Nullcline icon, for browser tabs.
+
+Enter a GitHub username: which projects merged that account's pull requests, how many packages depend on those projects, and where help is wanted now. Public data, no sign-in.
+
+- Run with real data: `npm run dev` (port 8846; needs `gh` signed in and wrangler). Test: `npm test` (a real `wrangler dev` with a fake GitHub and deps.dev, about a minute).
+- `src/core.js`: collecting and rules. `src/index.js`: API, queue, limits and opt-out, in one Durable Object. A map is made in pieces: every answer is stored, and the next alarm runs `collect()` again from the start and skips what is stored. So its requests must come in the same words every time.
+- `src/uses.js`: the packages that an account's own repositories name in their top folder. `wantedIn()` in `core.js` looks up their GitHub repositories on deps.dev and lists issues that ask for help, so an account without a merged pull request gets suggestions too. A package whose registry page names no repository is left out (onnxruntime, for example). GitHub's own dependency graph was empty for all eight repositories tried on 2026-12-26.
+- `EXAMPLES` in `wrangler.jsonc`: the accounts and projects on the front page, which the Worker reads again every week. If one opts out, take it off the page too. "Random example" picks from these only: never from the finished maps, which would show whom others looked up.
+- A map is made again after a day at the earliest (`fresh`). `POST /api/renew` lets anybody update it sooner, but only if GitHub counts other merged work than the map does: one small query, at most every ten minutes per account (`renew`). Only the number of merged pull requests is compared, so new downstream counts still wait for the day.
+- `/r/<owner>/<project>`: who had pull requests merged there (the latest 1,000), latest merge first, and its packages. `src/project.js` collects it, `public/project.js` draws it; it shares the queue, limits and opt-out of maps, where its key is the one with a slash. An opted-out person is taken off stored pages (`forget()`), and pages of their own projects go. Never sort people by how much they did.
+- `/<login>` leads to `/u/<login>` and `/<owner>/<project>` to `/r/<owner>/<project>`, so `github.com` in an address can be replaced with this site's name.
+- `public/graph.js`: the graph, first on the page, and the picture people share. `public/app.js`: the rest, with Rivers as the detail below. `public/privacy.html` says what is stored: keep it true.
+- `src/card.js`: the README card, `/card/<login>.svg`; `/u/<login>` is the page with its own link preview. Both read finished maps only and never start one for a new name. A card that is looked at has its map made again after a week. `public/words.js` holds the sentences that page, preview and card share.
+- `src/png.js`: `/card/<login>.png`, the picture of a shared `/u/<login>` link. Its letters and logo are in `src/card-font.bin`, written by `tools/card_font.py`: run that again when the logo changes. Names in letters that the font lacks show the username.
+- `src/count.js` and `count()` in `src/index.js`: daily totals, public at `/api/days` (front page and maps opened by browsers, the kind of site they came from, maps asked for and made, cards and pictures, limits reached). Never add a username, an address or a time of day.
+- Up to three maps are made side by side (`together`), sharing the 40 calls of one alarm.
+- The footers name the maker's GitHub account, TaiwanCapex, Nullcline and Hindcast. Their links send this site's name as referrer, never the map's address.
+- First deploy: `DEPLOY.md`.
+- A package counts only if the repository's manifest names it and the registry links back (moved repositories are followed). Never add downstream counts up: they overlap.
+- Which version is counted: deps.dev puts nearly all dependents of a release line on one version, and often not on the newest (serde 1.0.230 had 0 and 1.0.210 had 72,510 on 2026-12-26; fastapi 0.168.1 to 0.168.5 had no answer at all). `measure()` asks for the newest version of six lines, and goes back from a silent default version: up to 30 versions when another line shows use, else past missing answers only, 8 at most. That comes after everything else is counted, and stops at `spare` requests.
+- GitHub gives up on a search after about ten seconds. Line counts (`additions deletions`) are the slow part, so a page that fails is asked again without them, and the tooltip then leaves them out.
+- Always keep `is:public` / `privacy:PUBLIC` in the queries: a token may also see its owner's private repositories.
+
+## What others do (read 2026-12-26)
+
+- GitScore, DevImpact and GitCheck give one score from stars, activity and merged pull requests. None describes a README card or counts dependents. Machcone gives no score on purpose.
+- github-readme-stats and star-history spread through pictures in READMEs. The first one's shared server is known to fail at GitHub's rate limit, so our card never asks GitHub while it is being loaded.
+- OSS Insight says that it shut down on 2026-12-04 and is an archive now.
+
+## Search engines
+
+`/`, `/guide` and `/privacy` are in `sitemap.xml` and may be indexed; change `lastmod` there with the text. `/u/<login>` and `/r/<owner>/<project>` stay `noindex`: people did not ask to be in search results. The `<hex>.txt` in `public/` is the public IndexNow key.

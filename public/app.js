@@ -1,0 +1,126 @@
+import { graph } from "./graph.js";
+import { project } from "./project.js";
+import { n, s, top, down, measured, headline, facts, unitFor, targetFrom } from "./words.js";
+const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
+export const ECO = { NPM: "npm", PYPI: "PyPI", CARGO: "crates.io" };
+export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+export const svg = (tag, at, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); e.append(...kids); return e; };
+const tip = el("div", { id: "tip", hidden: true }); document.body.append(tip);
+export function showTip(text, x, y) { tip.hidden = !text; if (!text) return; tip.textContent = text;
+  tip.style.left = Math.max(4, Math.min(x + 14, innerWidth - tip.offsetWidth - 8)) + "px"; tip.style.top = Math.max(4, y - tip.offsetHeight - 12) + "px"; }
+
+const login = location.pathname.match(/^\/u\/([^/]+)\/?$/)?.[1] || new URLSearchParams(location.search).get("u"), repo = location.pathname.match(/^\/r\/([^/]+\/[^/]+?)\/?$/)?.[1];
+const home = u => `${location.origin}/u/${encodeURIComponent(u)}`;
+$("#u").oninput = e => e.target.setCustomValidity("");
+$("#find").onsubmit = e => { e.preventDefault(); const to = targetFrom($("#u").value); if (to) location.href = to.includes("/") ? `/r/${to}` : home(to); else { $("#u").setCustomValidity("Enter a GitHub username or owner/project, or paste an address from GitHub."); $("#u").reportValidity(); } };
+$("#any").onclick = () => { const all = [...document.querySelectorAll(".tries a")]; location.href = all[Math.floor(Math.random() * all.length)].href; };
+$("#u").value = login || repo || "";
+
+const wait = ms => new Promise(r => setTimeout(r, ms)), get = async (q, o) => { const r = await fetch(q, o); return [r.status, await r.json()]; };
+/** Shows the map of an account or the page of a project, or asks for one and follows it through the queue. `after` asks for one that is newer than that. */
+async function load(u, after = 0) {
+  const st = $("#status"), say = t => { if (st.textContent !== t) st.textContent = t; }; $("#intro").hidden = true; $("#map").hidden = $("#project").hidden = true; st.hidden = false; say(`Reading ${u}`);
+  const key = u.includes("/") ? "r" : "u", q = `/api/map?${key}=${encodeURIComponent(u)}&after=${after}`; let misses = 0, asked = false;
+  for (;;) {
+    let code, d = null; try { [code, d] = await get(q);
+      if (code === 404 && d.missing && !asked) { [code, d] = await get("/api/map", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [key]: u }) }); if (code !== 202 && code !== 200) return say(d.error); asked = true; if (code === 200) continue; }
+      misses = 0;
+    } catch { code = 0; if (++misses > 5) return say("The connection was lost. Reload the page to go on; your place in the queue is kept."); }
+    if (code === 200) { if (key === "r") project(d, at => load(u, at)); else show(d); st.hidden = true; return; }
+    if (code === 429) { await wait(15000); continue; } // many people behind one address
+    if (code && code !== 202) return say(d.error);
+    if (code) say(d.resting ? "GitHub's hourly limit is used up. This map goes on by itself; you can close the page and come back." : d.ahead ? `${s(d.ahead, "map")} ahead of this one. You can close the page and come back.` : `${d.say}. ${key === "r" ? "A new page takes up to a few minutes." : "A new map takes a few minutes."}`);
+    await wait(1000 * (d?.wait || 5));
+  }
+}
+
+/** When the map was read, and one button: after a day it reads the account again, before that only if there is new merged work. */
+function age(d) {
+  const at = Date.parse(d.at), old = () => Date.now() - at >= 864e5, b = $("#again"), news = $("#news"), label = () => b.textContent = old() ? "Read this account again" : "Check for new merged work";
+  $("#read").textContent = `Read on ${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.`; news.textContent = ""; label(); b.disabled = false;
+  b.onclick = async () => {
+    if (old()) return load(d.login, at);
+    b.disabled = true; b.textContent = "Checking"; news.textContent = "";
+    try { const [code, r] = await get("/api/renew", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ u: d.login }) });
+      if (code === 202 || (code === 200 && !r.same)) return load(d.login, at);
+      news.textContent = r.same ? "No new merged work since then." : r.error;
+    } catch { news.textContent = "The connection was lost. Try again."; }
+    label(); b.disabled = false; };
+}
+
+function show(d) {
+  document.title = `Where ${d.login}'s code went | Machcone`; $("#map").hidden = false; $("#face").src = d.avatar;
+  const given = d.projects.filter(p => !p.own), shown = measured(d);
+  $("#title").textContent = headline(d); $("#facts").textContent = facts(d);
+  const unit = unitFor(Math.max(1, ...shown.map(down))), used = [...new Set(shown.map(p => top(p).system))];
+  $("#legend").replaceChildren(...used.map(k => { const i = el("i"); i.style.background = `var(--${k})`; return el("span", {}, i, ECO[k]); }), ...(used.length ? [`One dot is ${s(unit, "package")}`] : []));
+  rivers(d, shown, unit);
+  const any = d.projects.length > 0; $("#graph").hidden = $(".bar").hidden = !any; $("#rivers").hidden = !shown.length;
+  if (any) {
+    const g = graph(d, unit);
+    $("#save").onclick = () => g.picture({ title: $("#title").textContent, facts: $("#facts").textContent, foot: `${used.length ? `One dot is ${s(unit, "package")}. ` : ""}GitHub and deps.dev, ${d.at.slice(0, 10)}` })
+      .toBlob(b => { const url = URL.createObjectURL(b); el("a", { href: url, download: `${d.login}-machcone.png` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); });
+    $("#copy").onclick = async e => { const b = e.currentTarget, link = home(d.login);
+      try { await navigator.clipboard.writeText(link); b.textContent = "Link copied"; } catch { prompt("Copy this link", link); } setTimeout(() => b.textContent = "Copy link", 2000); };
+  }
+  const pic = `${location.origin}/card/${encodeURIComponent(d.login)}.svg`, code = `[![Where my code went](${pic})](${home(d.login)})`;
+  $("#readme").hidden = true; $("#add").setAttribute("aria-expanded", "false"); $("#code").textContent = code;
+  $("#add").onclick = () => { const open = $("#readme").hidden; $("#readme").hidden = !open; $("#add").setAttribute("aria-expanded", open); if (open) $("#sample").src = pic; };
+  $("#take").onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($("#code")); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
+  openings(d);
+  $("#notes").replaceChildren(...[
+    "Downstream means packages that depend on the project, directly or through other packages, as resolved by deps.dev. It describes the project, not the size of one person's share in it.",
+    "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
+    "A package counts only if the project's own manifest names it and its registry page links back. Applications, documentation and Go modules have no count here, which does not make them small.",
+    d.cut ? "This account touches so many packages that some were left out." : "", d.read < d.merged ? `Only the latest ${n(d.read)} of ${n(d.merged)} merged pull requests were read.` : "", d.repos > given.length ? `${given.length} of ${n(d.repos)} projects were measured: those with the most merged work and those with the most stars.` : "",
+    `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
+  age(d);
+  $("#mine").href = "/privacy?u=" + encodeURIComponent(d.login);
+}
+
+function rivers(d, shown, unit) {
+  $("#rows").replaceChildren(); $("#years").replaceChildren(); $("#more").hidden = true;
+  const from = Date.parse(shown.map(p => p.first).sort()[0] || "2020-01-01"), to = Date.parse(d.at), x = t => (Date.parse(t) - from) / (to - from) * 1000;
+  const y0 = new Date(from).getUTCFullYear() + 1, y1 = new Date(to).getUTCFullYear(), step = Math.max(1, Math.ceil((y1 - y0) / 6));
+  for (let y = y0; y <= y1; y += step) $("#years").append(svg("text", { x: x(`${y}-01-01`) / 10 + "%", y: 16 }, String(y)));
+  const row = p => {
+    const t = svg("svg", { class: "time", viewBox: "0 0 1000 60", preserveAspectRatio: "none", "aria-hidden": "true" });
+    // The stream widens with every merged pull request: its half-width is the square root of how many there are so far.
+    const w = c => Math.min(13, 1 + Math.sqrt(c) * 1.3), up = [], lo = []; let c = p.own ? 4 : 0, at = x(p.first);
+    up.push([at, 30 - w(c)]); lo.push([at, 30 + w(c)]);
+    for (const m of p.merges) { at = x(m.at); up.push([at, 30 - w(c)]); lo.push([at, 30 + w(c)]); c++; up.push([at, 30 - w(c)]); lo.push([at, 30 + w(c)]); }
+    up.push([1000, 30 - w(c)]); lo.push([1000, 30 + w(c)]);
+    t.append(svg("path", { class: "flow", d: "M" + [...up, ...lo.reverse()].map(q => q.map(v => v.toFixed(1)).join()).join("L") + "Z" }));
+    for (const m of p.merges) t.append(svg("path", { class: "tick", "vector-effect": "non-scaling-stroke", d: `M${x(m.at).toFixed(1)} 14V46` }));
+    t.onpointermove = e => { const b = t.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * 1000; let m = null;
+      for (const q of p.merges) if (Math.abs(x(q.at) - px) < Math.abs((m ? x(m.at) : 1e9) - px)) m = q;
+      showTip(m && Math.abs(x(m.at) - px) < 14 ? `${m.at}: ${m.title}${m.add === undefined ? "" : ` (+${n(m.add)} −${n(m.del)})`}` : p.own ? `Owned since ${p.first}` : "", e.clientX, e.clientY); };
+    t.onpointerleave = () => showTip("");
+    const k = top(p), dots = k.total / unit, delta = svg("svg", { class: "delta", viewBox: "0 0 250 60", "aria-hidden": "true" });
+    const H = w(c); delta.append(svg("path", { class: "flow", d: `M-2 ${30 - H}L10 ${30 - H}L10 ${30 + H}L-2 ${30 + H}Z` }));
+    if (dots < 1) delta.append(svg("circle", { cx: 16, cy: 30, r: 1.8, fill: "none", stroke: `var(--${k.system})` }));
+    else { let path = ""; const N = Math.round(dots), ROWS = 11; for (let i = 0; i < N; i++) { const col = Math.floor(i / ROWS), r = i % ROWS, o = (r % 2 ? -1 : 1) * Math.ceil(r / 2); path += `M${14.6 + col * 4.2} ${30 + o * 4.6}h.01`; }
+      delta.append(svg("path", { d: path, stroke: `var(--${k.system})`, "stroke-width": 3.2, "stroke-linecap": "round" })); }
+    return el("li", {}, el("div", { className: "repo" }, el("a", { href: "https://github.com/" + p.repo }, p.repo), el("small", {}, p.own ? "Own project" : `${p.prs} merged, last ${p.last.slice(0, 4)}`), el("a", { className: "all", href: "/r/" + p.repo }, "All contributors")),
+      t, delta, el("div", { className: "count" }, el("b", {}, n(k.total)), el("small", {}, k.name)));
+  };
+  const first = 12, more = $("#more"); $("#rows").append(...shown.slice(0, first).map(row));
+  if (shown.length > first) { more.hidden = false; more.textContent = `Show ${shown.length - first} more projects`; more.onclick = () => { $("#rows").append(...shown.slice(first).map(row)); more.hidden = true; }; }
+}
+
+export const why = o => [o.kind === "asked" ? "The project asks for help with this" : "Reported bug", o.reactions ? s(o.reactions, "reaction") : "", `${s(o.yours, "pull request")} merged here before, last in ${o.last.slice(0, 4)}`, `open since ${o.created.slice(0, 4)}`].filter(Boolean).join(", ");
+function openings(d) {
+  $("#known").hidden = !d.merged; $("#wanted").hidden = !d.wanted; $("#next").hidden = !d.merged && !d.wanted;
+  $("#open").replaceChildren(...(d.openings.length ? d.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, why(o))))) : [el("li", {}, "No open issue in these projects matches right now.")]));
+  if (d.wanted) wanted(d.wanted);
+}
+function wanted(w) {
+  $("#from").textContent = !w.packages ? "No package.json, pyproject.toml, requirements.txt or Cargo.toml in the top folder of its public repositories names a package, so there is nothing to look up."
+    : `${w.named > w.packages ? `${n(w.packages)} of ` : ""}${s(w.named, "package")} named in the top folder of ${s(w.repos, "public repository", "public repositories")} ${w.named === 1 ? "was" : "were"} checked for issues that ask for help.${w.lost ? ` For ${n(w.lost)} of them the registry names no GitHub repository.` : ""}`;
+  const about = o => [o.first ? "Marked as a good first issue" : "The project asks for help with this", `${o.package} is used by ${o.by.map(r => r.split("/")[1]).join(", ")}`, `last active ${new Date(o.updated).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`].join(", ");
+  $("#asks").replaceChildren(...w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, about(o))))));
+  $("#quiet").hidden = !w.quiet.length; $("#quiet").replaceChildren("No free call for help from the last two years was found in ", ...w.quiet.flatMap((r, i) => [i ? ", " : "", el("a", { href: `https://github.com/${r}/issues`, rel: "noopener nofollow" }, r)]), ".");
+}
+
+// Last, because load() uses everything above.
+if (login || repo) { document.head.append(el("meta", { name: "robots", content: "noindex" })); load(login || repo); }
