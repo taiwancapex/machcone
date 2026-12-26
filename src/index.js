@@ -284,7 +284,9 @@ async function pictureReply(url, login, ip, env, ctx) {
 async function pageReply(url, login, ip, env) { const project = login.includes("/");
   const page = await env.ASSETS.fetch(new URL("/", url)), b = (await env.CARD_LIMITER.limit({ key: ip })).success ? project ? await env.DESK.getByName("desk").words(login) : parse(await env.DESK.getByName("desk").brief(login, false)) : null;
   const put = (name, value) => ({ element(e) { e.setAttribute(name, value); } }), w = new HTMLRewriter().on("head", { element(e) { e.append('<meta name="robots" content="noindex">', { html: true }); } })
-    .on('link[rel="canonical"],meta[property="og:url"],script[type="application/ld+json"]', { element(e) { e.remove(); } }); // those describe the front page
+    .on('link[rel="canonical"],meta[property="og:url"],script[type="application/ld+json"]', { element(e) { e.remove(); } }) // those describe the front page
+    // The page says at once what it is reading, so that the front page does not flash up first.
+    .on("#intro", put("hidden", "")).on("#status", { element(e) { e.removeAttribute("hidden"); e.setInnerContent(`Reading ${login}`); } }).on("#u", put("value", login));
   if (b) w.on("title", { element(e) { e.setInnerContent(`${b.title} | Machcone`); } }).on('meta[property="og:title"]', put("content", b.title)).on('meta[property="og:description"],meta[name="description"]', put("content", b.facts));
   if (b && !project) w.on('meta[property="og:image"]', { element(e) { e.setAttribute("content", `${url.origin}/card/${b.login}.png`); e.after(`<meta property="og:image:width" content="${WIDTH}"><meta property="og:image:height" content="${HEIGHT}">`, { html: true }); } });
   const r = w.transform(page), h = new Headers(r.headers); h.set("cache-control", "no-cache"); h.delete("etag"); return new Response(r.body, { status: 200, headers: h });
@@ -326,6 +328,7 @@ export default {
         if (!Object.hasOwn(ORDER, b.action)) return reply(says(400, "Unknown action."));
         return reply(await desk.optOut(b.u, b.action, ip));
       }
+      if (["GET", "HEAD"].includes(req.method) && !url.pathname.startsWith("/api/") && (req.headers.get("accept") || "").includes("text/html")) { const page = await env.ASSETS.fetch(new URL("/404", url)); return new Response(page.body, { status: 404, headers: page.headers }); }
       return reply(says(404, "Not found."));
     } catch (e) { console.error("request failed", e.message); return reply(says(500, "Something went wrong here. Try again in a minute.")); }
   },

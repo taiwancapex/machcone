@@ -142,6 +142,11 @@ test("opting out while the map is being made leaves nothing behind", async () =>
   assert.equal((await call("/api/opt-out", { u: "midway", action: "remove" }, { ip: "198.51.100.8" }))[0], 200); go(); await wait(1500); assert.equal((await look("midway"))[0], 410); });
 test("opt-out checks are limited too", async () => { let c; for (let i = 0; i < 11; i++) [c] = await call("/api/opt-out", { u: "carol", action: "remove" }, { ip: "198.51.100.9" }); assert.equal(c, 429); });
 test("pages carry the security headers", async () => { for (const p of ["/", "/privacy"]) { const r = await fetch(base + p); assert.equal(r.status, 200); assert.match(r.headers.get("content-security-policy"), /script-src 'self'/); } });
+test("a map's page starts without the introduction, and an unknown address has a page of its own", async () => {
+  const html = await (await fetch(base + "/u/Alice", { headers: { "cf-connecting-ip": "198.51.100.78" } })).text(); assert.match(html, /<section id="intro" hidden/); assert.match(html, /<p id="status" role="status">Reading Alice</); assert.match(html, /value="Alice"/);
+  assert.doesNotMatch(await (await fetch(base + "/")).text(), /id="intro" hidden/);
+  const lost = await fetch(base + "/no/such/page", { headers: { accept: "text/html" } }); assert.equal(lost.status, 404); assert.match(await lost.text(), /There is no page here/); assert.match(lost.headers.get("content-security-policy") || "", /script-src/);
+  const api = await fetch(base + "/api/nothing", { headers: { accept: "text/html" } }); assert.equal(api.status, 404); assert.match(api.headers.get("content-type"), /json/); });
 test("a flood from one visitor is turned away", async () => { const all = []; for (let i = 0; i < 40; i++) all.push(...await Promise.all(Array.from({ length: 10 }, () => call("/api/map?u=nobody", undefined, { ip: "192.0.2.77" })))); assert.ok(all.some(r => r[0] === 429)); assert.ok(all.some(r => r[0] === 404)); });
 // Last, because GitHub rests for a minute after it.
 test("checks for new merged work keep the map when GitHub does not answer", async () => {
@@ -152,7 +157,7 @@ test("checks for new merged work keep the map when GitHub does not answer", asyn
 test("after a change of what maps hold, the old map stays open and its successor costs the visitor nothing", { timeout: 240000 }, async () => {
   const [, was] = await look("alice"), at = Date.parse(was.at); assert.equal(was.old, undefined); const kill = () => process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : child.kill();
   kill(); await wait(2000); await start("--var", `SINCE:${Date.now()}`); limited = 0;
-  const ip = "198.51.100.77"; let c, d; for (let i = 0; i < 10; i++) await call("/api/map", { u: "used" + i }, { ip }); assert.equal((await call("/api/map", { u: "usedx" }, { ip }))[0], 429); await done("used9");
+  const ip = "198.51.100.77"; let c, d; for (let i = 0; i < 10; i++) await call("/api/map", { u: "used" + i }, { ip }); assert.equal((await call("/api/map", { u: "usedx" }, { ip }))[0], 429); await done("used9", 90000); // the test before lets GitHub rest for a minute
   [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal(d.at, was.at);
   let go; hold = new Promise(r => go = r); assert.equal((await call("/api/map", { u: "alice" }, { ip }))[0], 202);
   [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal((await look("alice&after=" + at))[0], 202); hold = null; go();

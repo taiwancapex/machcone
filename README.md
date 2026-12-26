@@ -18,6 +18,8 @@ Enter a GitHub username: which projects merged that account's pull requests, how
 - `src/card.js`: the README card, `/card/<login>.svg`; `/u/<login>` is the page with its own link preview. Both read finished maps only and never start one for a new name. A card that is looked at has its map made again after a week. `public/words.js` holds the sentences that page, preview and card share.
 - `src/png.js`: `/card/<login>.png`, the picture of a shared `/u/<login>` link. Its letters and logo are in `src/card-font.bin`, written by `tools/card_font.py`: run that again when the logo changes. Names in letters that the font lacks show the username.
 - `src/count.js` and `count()` in `src/index.js`: daily totals, public at `/api/days` (front page and maps opened by browsers, the kind of site they came from, maps asked for and made, cards and pictures, limits reached). Never add a username, an address or a time of day.
+- The picture "How to read a map" on the front page is an invented account, drawn by `node tools/legend.mjs` between two marks in `public/index.html`: no real person stands there as the example.
+- `/u/` and `/r/` pages are the front page with the introduction hidden and "Reading <name>" in its place (`pageReply`), and `main` is at least a screen high, so nothing jumps while a map loads (layout shift 1.4 before, 0.02 after, measured 2026-12-27). When a map cannot be made, the page offers the ready examples. Unknown addresses get `404.html` in a browser and JSON elsewhere.
 - Up to three maps are made side by side (`together`), sharing the 40 calls of one alarm.
 - The footers name the maker's GitHub account, TaiwanCapex, Nullcline and Hindcast. Their links send this site's name as referrer, never the map's address.
 - First deploy: `DEPLOY.md`.
