@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test"; import assert from "node:assert/strict";
 import { card } from "../src/card.js"; import { peopleIn } from "../src/project.js"; import { unitFor, loginFrom, targetFrom, projectTitle } from "../public/words.js";
 import { PROBLEMS, problemsFor } from "../public/problems.js";
+import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard } from "../src/card.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
 import { validLogin, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
 test("logins cannot inject search terms", () => { for (const s of ["a b", "x:y", "", "-a", "a-", 'a"b']) assert.equal(validLogin(s), false, s); assert.ok(validLogin("taiwancapex")); });
@@ -116,3 +117,19 @@ test("a project's people come by latest merge, without bots, deleted accounts an
 test("the front page's examples are the accounts that are kept ready", () => {
   const page = readFileSync("public/index.html", "utf8"), part = page.slice(page.indexOf('class="tries"'), page.indexOf('id="any"')), kept = readFileSync("wrangler.jsonc", "utf8").match(/"EXAMPLES": "(.*?)"/)[1];
   assert.equal([...part.matchAll(/href="\/[ur]\/(.*?)"/g)].map(m => m[1]).join(" "), kept); });
+test("only open pull requests that need their author are listed, the most urgent first", () => {
+  const now = Date.parse("2026-12-27"), pr = (title, more = {}) => ({ title, url: "https://github.com/o/r/pull/1", updatedAt: "2026-12-01T00:00:00Z", createdAt: "2026-11-01T00:00:00Z", author: { __typename: "User", login: "x" }, repository: { nameWithOwner: "o/r", isArchived: false, isPrivate: false }, isDraft: false, reviewDecision: null, mergeable: "UNKNOWN", ...more });
+  const checks = state => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } });
+  const w = waiting({ mine: { nodes: [pr("calm", checks("SUCCESS")), pr("approved", { reviewDecision: "APPROVED" }), pr("checks", checks("FAILURE")), pr("both", { mergeable: "CONFLICTING", reviewDecision: "CHANGES_REQUESTED" }), pr("draft", { isDraft: true, mergeable: "CONFLICTING" }), pr("old", { mergeable: "CONFLICTING", updatedAt: "2024-01-01T00:00:00Z" }), pr("secret", { mergeable: "CONFLICTING", repository: { nameWithOwner: "o/s", isPrivate: true } }), null] },
+    asked: { nodes: [pr("review")] }, others: { nodes: [pr("bot", { author: { __typename: "Bot", login: "b" } }), pr("person"), pr("gone", { author: null })] } }, now);
+  assert.deepEqual(w.yours.map(p => [p.title, p.why.join()]), [["both", "changes,conflict"], ["checks", "checks"], ["approved", "approved"]]); assert.deepEqual(w.reviews.map(p => p.title), ["review"]); assert.deepEqual(w.answers.map(p => p.title), ["person", "gone"]); });
+test("other accounts come from the GitHub profile only, and only as web addresses", () => {
+  const d = declared({ websiteUrl: "example.com/me/", socialAccounts: { nodes: ["https://huggingface.co/me", "https://huggingface.co/me/model", "https://www.npmjs.com/~me", "https://www.npmjs.com/package", "https://gitlab.com/me", "javascript:alert(1)", "https://a:b@evil.example/", "https://github.com/bot", "https://gitlab.com.evil.example/x"].map(url => ({ url })) } });
+  assert.deepEqual([d.hf, d.npm, d.gitlab], ["me", "me", "me"]); assert.deepEqual(d.links.map(l => l.url), ["https://huggingface.co/me/model", "https://www.npmjs.com/package", "https://gitlab.com.evil.example/x", "https://example.com/me/"]); assert.deepEqual(declared(null), { links: [] }); });
+test("crates.io counts only when its picture carries the number of the GitHub account", async () => {
+  const net = { asked: [], async site(u, pick) { this.asked.push(u); return pick(u.includes("/users/") ? { user: { id: 5, login: "me", avatar: "https://avatars.githubusercontent.com/u/77?v=4" } } : { meta: { total: 2 }, crates: [{ name: "a", recent_downloads: 9 }] }); } };
+  assert.deepEqual((await placesOf(78, "me", { links: [] }, net)).sites, []); assert.equal(net.asked.length, 1);
+  const [c] = (await placesOf(77, "me", { links: [] }, net)).sites; assert.deepEqual([c.site, c.by, c.facts, c.items[0].count], ["crates.io", "github", [[2, "crate"]], 9]);
+  assert.deepEqual((await placesOf(77, "me", { links: [], npm: "me", hf: "me", gitlab: "me" }, { site: async () => null })).sites, []); });
+test("a project's card carries no markup and says when a number is a lower bound", () => {
+  const svg = projectCard({ repo: "o/r", people: 2, least: true, top: { name: "<script>", total: 1 } }, "light"); assert.doesNotMatch(svg, /<script/); assert.match(svg, /At least 1 package depends on/); assert.match(svg, /At least 2 people have merged work here/); assert.match(projectCard(null, "auto"), /no page right now/); });

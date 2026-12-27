@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { collect, mergedWork, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
 import { visitor, network } from "./visitor.js";
-import { card } from "./card.js";
+import { card, projectCard } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
 import { opened } from "./count.js";
 import { measured, headline, facts, top, projectTitle, projectFacts } from "../public/words.js";
@@ -17,7 +17,7 @@ const RULES = {
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
-  since: 1798280137660, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
+  since: 1798359625000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
 };
 class Pause extends Error {}                       // this alarm has used its calls; go on in the next one
 class Later extends Error { constructor(until) { super("GitHub asked to wait"); this.until = until; } }
@@ -91,6 +91,10 @@ export class Desk extends DurableObject {
   }
   /** The title and facts of a project's finished page, for a link preview. */
   words(repo) { const is = this.look(repo), d = is.code === 200 && JSON.parse(is.body); return d ? { title: projectTitle(d), facts: projectFacts(d) } : null; }
+  /** The few words of a project's finished page for its card, which keeps that page up to date like the card of an account. */
+  async projectBrief(repo) { const key = repo.toLowerCase(), is = this.look(key), d = is.code === 200 && JSON.parse(is.body); if (!d) return null;
+    if (Date.parse(d.at) < Date.now() - RULES.cardAge && this.waiting().length < RULES.cardQueue && !this.one("SELECT 1 FROM jobs WHERE login=?", key)) { this.enqueue(key); await this.plan(); }
+    return { repo: d.repo, people: d.people.length, least: d.read < d.merged || d.unnamed > 0, top: d.packages[0] ? { name: d.packages[0].name, system: d.packages[0].system, total: d.packages[0].total } : null }; }
   enqueue(key) { const n = +(this.meta("n") || 0) + 1; this.meta("n", n);
     this.jobs("INSERT OR REPLACE INTO jobs(login,n,turn,at,say) VALUES(?,?,(SELECT COALESCE(MAX(turn),0)+1 FROM jobs),?,'Starting')", key, n, Date.now()); }
 
@@ -233,8 +237,14 @@ export class Desk extends DurableObject {
       if (optional && over()) return null;
       return share(key, async () => { spend(); let v; try { const d = await this.github(query, variables).catch(e => { if (!lighter || !(e instanceof Busy)) throw e; spend(); return this.github(lighter(query), variables); });
           v = JSON.stringify(pick(d) ?? null); if (v.length > RULES.value) throw new TooLarge("answer too large"); }
-        catch (e) { if (!(optional && e instanceof TooLarge)) throw e; v = "null"; }
+        catch (e) { if (e instanceof Later || e instanceof Pause || !(optional && e instanceof TooLarge) && optional !== "soft") throw e; v = "null"; }
         if (mine()) { this.sql.exec("INSERT OR REPLACE INTO memo VALUES(?,?,?)", login, key, v); self.saved++; } return JSON.parse(v); }); };
+    // Other sites, for one account only: kept with this map's answers, so that nothing stays once the map is done. Whatever goes wrong there, the map does without.
+    self.site = async (url, pick) => { const old = this.one("SELECT value FROM memo WHERE login=? AND key=?", login, url); if (old) return JSON.parse(old.value); if (over()) return null;
+      return share(url, async () => { spend(); let v = null;
+        try { const to = this.env.SITES_URL ? url.replace("https://", this.env.SITES_URL + "/") : url, r = await fetch(to, { redirect: "manual", signal: AbortSignal.timeout(10_000), headers: { accept: "application/json", "user-agent": "machcone (https://machcone.taiwancapex.com)" } });
+          if (r.ok) v = pick(await readJson(r)) ?? null; else await r.body?.cancel(); } catch (e) { console.error("other site", new URL(url).hostname, e.name); }
+        if (mine()) { this.sql.exec("INSERT OR REPLACE INTO memo VALUES(?,?,?)", login, url, JSON.stringify(v)); self.saved++; } return v; }); };
     self.json = async (url, pick, extra = false) => {
       const old = this.one("SELECT value FROM deps WHERE url=? AND at>?", url, Date.now() - RULES.deps); if (old) return JSON.parse(old.value);
       if (extra && self.calls >= RULES.spare) return null;
@@ -264,12 +274,13 @@ export class Desk extends DurableObject {
 const brief = d => ({ login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: top(p).name, system: top(p).system, total: top(p).total })) });
 const parse = t => { try { return JSON.parse(t); } catch { return null; } };
 
-/** /card/<login>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */
+/** /card/<login>.svg and /card/<owner>/<project>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */
 async function cardReply(url, login, ip, env, ctx) {
   const theme = ["dark", "light"].includes(url.searchParams.get("theme")) ? url.searchParams.get("theme") : "auto", key = `${url.origin}/card/${login.toLowerCase()}.svg?theme=${theme}`;
   const kept = await caches.default.match(key); if (kept) return kept;
   if (!(await env.CARD_LIMITER.limit({ key: ip })).success) return new Response("Too many requests", { status: 429 });
-  const r = new Response(card(parse(await env.DESK.getByName("desk").brief(login, true)), theme), { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=3600", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
+  const desk = env.DESK.getByName("desk"), drawn = login.includes("/") ? projectCard(await desk.projectBrief(login), theme) : card(parse(await desk.brief(login, true)), theme);
+  const r = new Response(drawn, { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=3600", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
   ctx.waitUntil(caches.default.put(key, r.clone())); return r;
 }
 /** /card/<login>.png, for link previews. Without a finished map it is the picture of the site. */
@@ -304,6 +315,8 @@ export default {
         if (!validLogin(u)) return Response.redirect(url.origin + "/", 302);
         if (kind === "u") seen("map"); else if (/\.png$/.test(name)) return await pictureReply(url, u, ip, env, ctx);
         return kind === "card" ? await cardReply(url, u, ip, env, ctx) : await pageReply(url, u, ip, env); }
+      const [, carded] = url.pathname.match(/^\/card\/([^/]+\/[^/]+)\.svg$/) || [];
+      if (carded && ["GET", "HEAD"].includes(req.method)) return validRepo(carded) ? await cardReply(url, carded, ip, env, ctx) : Response.redirect(url.origin + "/", 302);
       const [, repo] = url.pathname.match(/^\/r\/([^/]+\/[^/]+?)\/?$/) || [];
       if (repo && ["GET", "HEAD"].includes(req.method)) { if (!validRepo(repo)) return Response.redirect(url.origin + "/", 302); seen("project"); return await pageReply(url, repo, ip, env); }
       // github.com/<name> or github.com/<owner>/<project> with this site's name in its place.

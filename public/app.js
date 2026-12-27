@@ -12,8 +12,8 @@ export function showTip(text, x, y) { tip.hidden = !text; if (!text) return; tip
 
 const login = location.pathname.match(/^\/u\/([^/]+)\/?$/)?.[1] || new URLSearchParams(location.search).get("u"), repo = location.pathname.match(/^\/r\/([^/]+\/[^/]+?)\/?$/)?.[1];
 const home = u => `${location.origin}/u/${encodeURIComponent(u)}`;
-$("#u").oninput = e => e.target.setCustomValidity("");
-$("#find").onsubmit = e => { e.preventDefault(); const to = targetFrom($("#u").value); if (to) location.href = to.includes("/") ? `/r/${to}` : home(to); else { $("#u").setCustomValidity("Enter a GitHub username or owner/project, or paste an address from GitHub."); $("#u").reportValidity(); } };
+for (const f of document.querySelectorAll("header form,.ask")) { const box = f.querySelector("input"); box.oninput = () => box.setCustomValidity("");
+  f.onsubmit = e => { e.preventDefault(); const to = targetFrom(box.value); if (to) location.href = to.includes("/") ? `/r/${to}` : home(to); else { box.setCustomValidity("Enter a GitHub username or owner/project, or paste an address from GitHub."); box.reportValidity(); } }; }
 $("#any").onclick = () => { const all = [...document.querySelectorAll(".tries a")]; location.href = all[Math.floor(Math.random() * all.length)].href; };
 $("#u").value = login || repo || "";
 
@@ -68,10 +68,7 @@ function show(d) {
     $("#copy").onclick = async e => { const b = e.currentTarget, link = home(d.login);
       try { await navigator.clipboard.writeText(link); b.textContent = "Link copied"; } catch { prompt("Copy this link", link); } setTimeout(() => b.textContent = "Copy link", 2000); };
   }
-  const pic = `${location.origin}/card/${encodeURIComponent(d.login)}.svg`, code = `[![Where my code went](${pic})](${home(d.login)})`;
-  $("#readme").hidden = true; $("#add").setAttribute("aria-expanded", "false"); $("#code").textContent = code;
-  $("#add").onclick = () => { const open = $("#readme").hidden; $("#readme").hidden = !open; $("#add").setAttribute("aria-expanded", open); if (open) $("#sample").src = pic; };
-  $("#take").onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($("#code")); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
+  readme("", `${location.origin}/card/${encodeURIComponent(d.login)}.svg`, "Where my code went", home(d.login));
   openings(d);
   $("#tries").replaceChildren(...problemsFor(d).map(p => el("li", {}, el("span", {}, p.language || "Quick to try"), problem(p))));
   $("#notes").replaceChildren(...[
@@ -79,10 +76,28 @@ function show(d) {
     "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
     "A package counts only if the project's own manifest names it and its registry page links back. Applications, documentation and Go modules have no count here, which does not make them small.",
     d.cut ? "This account touches so many packages that some were left out." : "", d.read < d.merged ? `Only the latest ${n(d.read)} of ${n(d.merged)} merged pull requests were read.` : "", d.repos > given.length ? `${given.length} of ${n(d.repos)} projects were measured: those with the most merged work and those with the most stars.` : "",
-    `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
-  age(d);
+    `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub${d.places?.sites.length ? `, ${d.places.sites.map(p => p.site).join(", ")}` : ""} and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
+  places(d.places); jump(d); age(d);
   $("#mine").href = "/privacy?u=" + encodeURIComponent(d.login);
 }
+
+/** The card for a README, behind its button. `p` is the prefix of the ids: nothing on a map, "p" on a project's page. */
+export function readme(p, pic, alt, to) { const box = $(`#${p}readme`), add = $(`#${p}add`), code = `[![${alt}](${pic})](${to})`;
+  box.hidden = true; add.setAttribute("aria-expanded", "false"); $(`#${p}code`).textContent = code;
+  add.onclick = () => { const open = box.hidden; box.hidden = !open; add.setAttribute("aria-expanded", open); if (open) $(`#${p}sample`).src = pic; };
+  $(`#${p}take`).onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($(`#${p}code`)); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
+}
+/** A list that starts short, with a button for the rest. */
+function fill(list, more, rows, first = 5) { $(list).replaceChildren(...rows.slice(0, first)); const b = $(more), rest = rows.length - first; b.hidden = rest <= 0; b.textContent = `Show ${rest} more`; b.onclick = () => { $(list).append(...rows.slice(first)); b.hidden = true; rows[first].querySelector("a")?.focus(); }; }
+/** Links to the parts of a map, with what is in them. */
+function jump(d) { const w = d.waiting, wait = w ? w.yours.length + w.reviews.length + w.answers.length : 0, open = d.openings.length + (d.wanted?.openings.length || 0), sites = d.places?.sites || [];
+  const to = (id, count, text, more) => count ? [el("a", { href: "#" + id }, el("b", {}, n(count) + (more ? "+" : "")), " " + text)] : []; // "+": each of the three lists holds 8 at most (MOST in src/now.js)
+  $("#jump").replaceChildren(...to("waiting", wait, wait === 1 ? "thing waiting" : "things waiting", w && [w.yours, w.reviews, w.answers].some(l => l.length === 8)), ...to("pick", open, open === 1 ? "open issue to take" : "open issues to take"), ...(sites.length ? [el("a", { href: "#places" }, "On " + sites.map(p => p.site).join(", "))] : [])); $("#jump").hidden = !$("#jump").children.length; }
+function places(p) { $("#places").hidden = !p || !p.sites.length && !p.links.length; if (!p) return;
+  $("#sites").replaceChildren(...p.sites.map(x => el("li", {}, el("span", {}, x.site), el("div", {}, el("a", { href: x.url, rel: "noopener nofollow" }, x.name), el("small", {}, `${x.facts.map(([c, w]) => s(c, w)).join(", ")}. ${x.by === "github" ? "Same GitHub account, by its sign-in." : "Linked on the GitHub profile."}`),
+    ...x.items.map(i => el("small", { className: "tops" }, el("a", { href: i.url, rel: "noopener nofollow" }, i.name), i.unit ? `, ${n(i.count)} ${i.unit}` : `, ${i.repo}`))))));
+  $("#links").hidden = !p.links.length; $("#links").replaceChildren(...p.links.map(l => el("a", { href: l.url, rel: "noopener nofollow" }, l.name)));
+  const has = new Set(p.sites.map(x => x.site)), can = ["npm", "Hugging Face", "GitLab"].filter(x => !has.has(x)); $("#how").textContent = can.length ? `Is this your account? Link your ${can.length > 1 ? can.slice(0, -1).join(", ") + " or " + can.at(-1) : can[0]} page on your GitHub profile, and the next map shows it here.` : ""; }
 
 function rivers(d, shown, unit) {
   $("#rows").replaceChildren(); $("#years").replaceChildren(); $("#more").hidden = true;
@@ -117,16 +132,20 @@ function rivers(d, shown, unit) {
 /** A problem at Nullcline. It opens beside the map, and only this site's name goes along, never whose map it was. */
 const problem = p => el("div", {}, el("a", { href: p.url, target: "_blank", rel: "noopener", referrerPolicy: "origin" }, p.title), el("small", {}, p.text));
 export const why = o => [o.kind === "asked" ? "The project asks for help with this" : "Reported bug", o.reactions ? s(o.reactions, "reaction") : "", `${s(o.yours, "pull request")} merged here before, last in ${o.last.slice(0, 4)}`, `open since ${o.created.slice(0, 4)}`].filter(Boolean).join(", ");
+const WHY = { changes: "Changes were requested", conflict: "Conflicts with the base branch", checks: "A check failed", approved: "Approved, not merged yet" };
 function openings(d) {
-  $("#known").hidden = !d.merged; $("#wanted").hidden = !d.wanted; $("#next").hidden = !d.merged && !d.wanted;
-  $("#open").replaceChildren(...(d.openings.length ? d.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, why(o))))) : [el("li", {}, "No open issue in these projects matches right now.")]));
+  const w = d.waiting, day = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }), item = (o, text) => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, text)));
+  const turn = w ? [...w.yours.map(o => item(o, `Own pull request. ${o.why.map((k, i) => i ? WHY[k][0].toLowerCase() + WHY[k].slice(1) : WHY[k]).join(", ")}. Last active ${day(o.updated)}`)), ...w.reviews.map(o => item(o, `A review was asked for. Last active ${day(o.updated)}`)), ...w.answers.map(o => item(o, `Pull request to an own project, no review yet. Opened ${day(o.created)}`))] : [];
+  $("#waiting").hidden = !turn.length; fill("#turn", "#moreturn", turn, 6);
+  $("#known").hidden = !d.merged; $("#wanted").hidden = !d.wanted; $("#pick").hidden = !d.merged && !d.wanted; $("#next").hidden = $("#pick").hidden && !turn.length;
+  fill("#open", "#moreopen", (d.openings.length ? d.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, why(o))))) : [el("li", {}, "No open issue in these projects matches right now.")]));
   if (d.wanted) wanted(d.wanted);
 }
 function wanted(w) {
   $("#from").textContent = !w.packages ? "No package.json, pyproject.toml, requirements.txt or Cargo.toml in the top folder of its public repositories names a package, so there is nothing to look up."
     : `${w.named > w.packages ? `${n(w.packages)} of ` : ""}${s(w.named, "package")} named in the top folder of ${s(w.repos, "public repository", "public repositories")} ${w.named === 1 ? "was" : "were"} checked for issues that ask for help.${w.lost ? ` For ${n(w.lost)} of them the registry names no GitHub repository.` : ""}`;
   const about = o => [o.first ? "Marked as a good first issue" : "The project asks for help with this", `${o.package} is used by ${o.by.map(r => r.split("/")[1]).join(", ")}`, `last active ${new Date(o.updated).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`].join(", ");
-  $("#asks").replaceChildren(...w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, about(o))))));
+  fill("#asks", "#moreasks", w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, about(o))))));
   $("#quiet").hidden = !w.quiet.length; $("#quiet").replaceChildren("No free call for help from the last two years was found in ", ...w.quiet.flatMap((r, i) => [i ? ", " : "", el("a", { href: `https://github.com/${r}/issues`, rel: "noopener nofollow" }, r)]), ".");
 }
 

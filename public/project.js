@@ -1,5 +1,5 @@
 import { n, s, projectTitle, projectFacts, unitFor } from "./words.js";
-import { el, svg, showTip, ECO } from "./app.js";
+import { el, svg, showTip, ECO, readme } from "./app.js";
 const $ = s => document.querySelector(s), month = t => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The page of a project: who had work merged there, latest first, and the packages that depend on it. */
@@ -8,6 +8,7 @@ export function project(d, again) {
   $("#ptitle").textContent = projectTitle(d); $("#about").textContent = d.about || ""; $("#about").hidden = !d.about;
   $("#pfacts").textContent = projectFacts(d); $("#source").href = "https://github.com/" + d.repo;
   $("#plink").onclick = async e => { const b = e.currentTarget, link = `${location.origin}/r/${d.repo}`; try { await navigator.clipboard.writeText(link); b.textContent = "Link copied"; } catch { prompt("Copy this link", link); } setTimeout(() => b.textContent = "Copy link", 2000); };
+  readme("p", `${location.origin}/card/${d.repo}.svg`, `Who builds ${name.replace(/[[\]]/g, "")}`, `${location.origin}/r/${d.repo}`);
   const at = Date.parse(d.at), old = Date.now() - at >= 864e5; $("#pagain").hidden = !old; $("#pagain").onclick = () => again(at);
 
   const from = Date.parse(d.people.map(p => p.days[0]).sort()[0] || d.at) - 864e5, x = t => Math.max(0, (Date.parse(t) - from) / (at - from) * 1000);

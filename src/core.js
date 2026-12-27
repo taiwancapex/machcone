@@ -1,10 +1,13 @@
 // Collects one GitHub account's public footprint. Pure logic; the network comes in through `net`.
 //   net.gql(query, variables, pick) -> pick(data)     net.json(url, pick) -> pick(object), or null on 404
+//   net.site(url, pick) -> the same for other sites that may fail; null then
 //   A last argument `true` to gql marks a question the map can do without: its answer may be null.
+//   "soft" in its place also gives null when GitHub cannot answer, instead of trying the whole map again.
 //   net.allow(id) -> false for an account that asked not to be mapped
 // `pick` keeps only what is needed, because the Worker stores every answer until the map is done. The same calls
 // must always come in the same words: the Worker runs collect() again from the start and answers from that store.
 import { fits, usedPackages, mostUsed } from "./uses.js";
+import { readNow, placesOf } from "./now.js";
 export const LIMITS = { prs: 1000, projects: 40, own: 10, packages: 25, openings: 12, repos: 30, uses: 60 };
 const DEPS = "https://api.deps.dev/v3alpha";
 
@@ -213,6 +216,8 @@ export async function collect(login, net, say = () => {}) {
     reviewed:search(type:ISSUE,first:1,query:$rev){issueCount}}`, { l: login, rev: `reviewed-by:${login} -author:${login} -user:${login} type:pr is:public` });
   if (!head.user) throw Object.assign(new Error(`GitHub has no personal account named ${login}. For an organisation, enter one of its projects as owner/project.`), { status: 404 });
   if (net.allow && !net.allow(head.user.databaseId)) throw Object.assign(new Error("This account asked not to be mapped."), { status: 410, id: head.user.databaseId });
+  say("Looking for what waits for this account");
+  const now = await readNow(head.user.login, net), places = net.site ? await placesOf(head.user.databaseId, head.user.login, now?.declared || { links: [] }, net) : null;
   // GitHub gives up after ten seconds, and 100 large pull requests at once can take longer.
   const prs = []; let after = null, total = 0;
   do {
@@ -233,5 +238,5 @@ export async function collect(login, net, say = () => {}) {
   const openings = await openingsIn(projects, head.user.login, net);
   const found = await wantedIn(head.user.login, projects, net, say), wanted = net.cut ? null : found; // past the limit answers are missing, and "nothing found" would be wrong
   return { id: head.user.databaseId, login: head.user.login, name: head.user.name, avatar: head.user.avatarUrl, at: new Date().toISOString(),
-    merged: total, read: prs.length, reviewed: head.reviewed.issueCount, repos: groups.length, projects, openings, wanted };
+    merged: total, read: prs.length, reviewed: head.reviewed.issueCount, repos: groups.length, projects, openings, wanted, waiting: now?.waiting || null, places };
 }
