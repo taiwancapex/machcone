@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Machcone for GitHub",
+  "version": "0.1.0",
+  "description": "Adds a link to public projects and profiles on GitHub that opens their Machcone map. Sends nothing by itself.",
+  "homepage_url": "https://machcone.taiwancapex.com/",
+  "icons": { "64": "icon-64.png", "180": "icon-180.png" },
+  "content_scripts": [{ "matches": ["https://github.com/*"], "js": ["where.js", "link.js"], "css": ["link.css"], "run_at": "document_idle" }],
+  "web_accessible_resources": [{ "resources": ["icon-64.png"], "matches": ["https://github.com/*"], "use_dynamic_url": true }]
+}

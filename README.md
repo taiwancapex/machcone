@@ -40,6 +40,10 @@ Open the map or the project page once before you add its card or badge: neither 
 
 You do not want a map of yourself? [Opt out](https://machcone.taiwancapex.com/privacy) with a public gist, without signing in.
 
+## Browser extension (trial)
+
+`extension/` adds a Machcone link to public projects and personal profiles on GitHub. It asks for no permission beyond github.com, sends nothing until you click, and leaves private projects alone. It is not in a store yet: open `chrome://extensions` or `edge://extensions`, turn on developer mode, choose "Load unpacked" and pick the folder.
+
 ## Contributing
 
 A wrong or missing count is the most useful report: [open an issue](https://github.com/taiwancapex/machcone/issues) with the project and the package. Code has no dependencies except wrangler. `npm test` runs everything against a fake GitHub.
@@ -89,4 +93,4 @@ Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` 
 
 The code is under the [MIT license](LICENSE): use it, change it, and run your own copy. The letters in `src/card-font.bin` come from Inter, under the SIL Open Font License (`src/card-font-OFL.txt`).
 
-The name Machcone and its logos and icons are not offered under the MIT license. That covers `public/brand/` and the logo shapes in `src/card.js` and `src/card-font.bin`. You may use them to refer to this project. Please give a copy of your own another name and logo, and do not present it as this one.
+The name Machcone and its logos and icons are not offered under the MIT license. That covers `public/brand/`, the icons in `extension/` and the logo shapes in `src/card.js` and `src/card-font.bin`. You may use them to refer to this project. Please give a copy of your own another name and logo, and do not present it as this one.
