@@ -1,14 +1,51 @@
 # Machcone
 
-Live site: https://machcone.taiwancapex.com (trial since 2026-12-26)
+**Which packages build on your merged pull requests, what waits for you on GitHub, and which open issue to take next.** Enter a username at **[machcone.taiwancapex.com](https://machcone.taiwancapex.com)**. Public data, no sign-in, no score.
+
+<a href="https://machcone.taiwancapex.com"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.svg"><img alt="A map of an invented account: the projects that merged its work around it, and a cloud of dots for the packages that depend on each" src="docs/map-light.svg" width="560"></picture></a>
+
+The account is in the middle, with the projects that merged its work around it. Each cloud of dots is the packages that depend on one of them, and a diamond is an open issue that asks for help. This one is invented; [here is a real one](https://machcone.taiwancapex.com/u/simonw).
+
+A map shows:
+
+- **Downstream:** how many npm, PyPI, Cargo and Maven packages depend on the projects that merged your work, from [deps.dev](https://deps.dev).
+- **Next:** your pull requests with requested changes, conflicts or failed checks, reviews asked of you, and open issues that ask for help in projects you know or use.
+- **Elsewhere:** what you publish on crates.io, and on npm, Hugging Face and GitLab if your GitHub profile links there.
+
+On any GitHub page, replace `github.com` with `machcone.taiwancapex.com` in the address to open the map of that person or project.
+
+## Cards for a README
+
+For a profile, with your username in both places:
+
+```md
+[![Where my code went](https://machcone.taiwancapex.com/card/USERNAME.svg)](https://machcone.taiwancapex.com/u/USERNAME)
+```
+
+For a project:
+
+```md
+[![Who builds this](https://machcone.taiwancapex.com/card/OWNER/PROJECT.svg)](https://machcone.taiwancapex.com/r/OWNER/PROJECT)
+```
+
+Open the map or the project page once before you add its card: a card never starts new work by itself. It follows light and dark mode, or takes `?theme=light` and `?theme=dark`. An example of an invented account:
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.svg"><img alt="Example card of an invented account" src="docs/card-light.svg" width="480"></picture>
+
+You do not want a map of yourself? [Opt out](https://machcone.taiwancapex.com/privacy) with a public gist, without signing in.
+
+## Contributing
+
+A wrong or missing count is the most useful report: [open an issue](https://github.com/taiwancapex/machcone/issues) with the project and the package. Code has no dependencies except wrangler. `npm test` runs everything against a fake GitHub.
+
+## How it works
 
 Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` for 32 px and below, with one wave in place of two, and `tab.svg` with `icon-64.png` and `icon-180.png`, the same on the dark blue of the Nullcline icon, for browser tabs.
-
-Enter a GitHub username: which projects merged that account's pull requests, how many packages depend on those projects, and where help is wanted now. Public data, no sign-in.
 
 - Run with real data: `npm run dev` (port 8846; needs `gh` signed in and wrangler). Test: `npm test` (a real `wrangler dev` with a fake GitHub and deps.dev, about a minute).
 - `src/core.js`: collecting and rules. `src/index.js`: API, queue, limits and opt-out, in one Durable Object. A map is made in pieces: every answer is stored, and the next alarm runs `collect()` again from the start and skips what is stored. So its requests must come in the same words every time.
 - `src/uses.js`: the packages that an account's own repositories name in their top folder. `wantedIn()` in `core.js` looks up their GitHub repositories on deps.dev and lists issues that ask for help, so an account without a merged pull request gets suggestions too. A package whose registry page names no repository is left out (onnxruntime, for example). GitHub's own dependency graph was empty for all eight repositories tried on 2026-12-26.
+- `src/maven.js`: Maven names. The group comes from `pom.xml` or Gradle files, the artifacts from what deps.dev lists for the repository; a group that no file names must carry the owner's name or hold most of that list. The registry must link back as for the others, so Apache projects that link to gitbox.apache.org have no count. Maven dependents name exact versions, so more versions are asked (`goBack`), and the counts are still low. Files of Gradle builds that hide their group in code, and Android apps, may give nothing.
 - `src/now.js`: what waits for the account (`waiting`: its open pull requests that need a change, reviews asked of it, pull requests to its own projects without a review) and where else it publishes (`places`). All of it is an extra: a question asked with `"soft"` or through `net.site` gives null when the other side fails, and the map is made without it. crates.io counts as the same person only if its picture carries the number of the GitHub account; npm, Hugging Face and GitLab only if the GitHub profile links there. Never match people by an equal username. A new site needs a reader here, a line in `public/privacy.html`, and a proof of that kind.
 - Order of a map's page: graph, what to do next, Nullcline's problems, streams, elsewhere. The links under the title (`jump` in `public/app.js`) say what is in the parts below.
 - `EXAMPLES` in `wrangler.jsonc`: the accounts and projects on the front page, which the Worker reads again every week. If one opts out, take it off the page too. "Random example" picks from these only: never from the finished maps, which would show whom others looked up.

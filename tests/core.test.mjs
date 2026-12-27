@@ -3,6 +3,7 @@ import test from "node:test"; import assert from "node:assert/strict";
 import { card } from "../src/card.js"; import { peopleIn } from "../src/project.js"; import { unitFor, loginFrom, targetFrom, projectTitle } from "../public/words.js";
 import { PROBLEMS, problemsFor } from "../public/problems.js";
 import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard } from "../src/card.js";
+import { mavenNames, groupsOf, groupFits, pomOf } from "../src/maven.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
 import { validLogin, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
 test("logins cannot inject search terms", () => { for (const s of ["a b", "x:y", "", "-a", "a-", 'a"b']) assert.equal(validLogin(s), false, s); assert.ok(validLogin("taiwancapex")); });
@@ -133,3 +134,21 @@ test("crates.io counts only when its picture carries the number of the GitHub ac
   assert.deepEqual((await placesOf(77, "me", { links: [], npm: "me", hf: "me", gitlab: "me" }, { site: async () => null })).sites, []); });
 test("a project's card carries no markup and says when a number is a lower bound", () => {
   const svg = projectCard({ repo: "o/r", people: 2, least: true, top: { name: "<script>", total: 1 } }, "light"); assert.doesNotMatch(svg, /<script/); assert.match(svg, /At least 1 package depends on/); assert.match(svg, /At least 2 people have merged work here/); assert.match(projectCard(null, "auto"), /no page right now/); });
+test("a pom names its own project, not its parent's plugins or dependencies", () => {
+  const pom = "<project><!-- <groupId>no.no</groupId> --><parent><groupId>org.up</groupId><artifactId>parent</artifactId></parent><artifactId>lib</artifactId><dependencies><dependency><groupId>x.y</groupId><artifactId>z</artifactId></dependency></dependencies><modules><module>lib-core</module><module>sub/lib-api</module></modules></project>";
+  assert.deepEqual(pomOf(pom), { group: "org.up", artifact: "lib", packaging: "jar", modules: ["lib-core", "lib-api"] });
+  assert.deepEqual(groupsOf({ gradle: "group = 'a.b'", props: "GROUP=c.d\nx=1", kts: "group = \"${x}\"" }), ["c.d", "a.b"]); });
+test("Maven names come from the declared group, and a stranger's republished copy is left out", () => {
+  const names = (files, repo, listed, most = 9) => mavenNames(files, repo, listed, most).map(n => n.name);
+  assert.deepEqual(names({ gradle: 'group = "org.boot"' }, "o/boot", [["org.boot:boot-web", 9], ["org.boot:boot-bom", 9], ["org.boot:boot", 3], ["org.bootleg:boot", 99], ["evil.copy:boot", 50]]), ["org.boot:boot", "org.boot:boot-web"]);
+  assert.deepEqual(names({ kts: "" }, "square/okhttp", [["com.huanli.okhttp3:okhttp", 2], ["com.squareup.okhttp3:mockwebserver", 9]]), ["com.squareup.okhttp3:okhttp", "com.squareup.okhttp3:mockwebserver"]);
+  assert.deepEqual(names({ kts: "" }, "moved/okhttp", [["com.huanli.okhttp3:okhttp", 2], ["com.squareup.okhttp3:mockwebserver", 90]]), ["com.squareup.okhttp3:okhttp"]);
+  assert.deepEqual(names({ kts: "" }, "hibernate/hibernate-orm", [["com.copy.org.hibernat:hibernate-orm-core", 6]]), []);
+  assert.deepEqual(names({ pom: "<project><groupId>a.b</groupId><artifactId>all</artifactId><packaging>pom</packaging></project>" }, "o/all", [["a.b:all-cbor", 5], ["a.b:all", 5]]), ["a.b:all", "a.b:all-cbor"]);
+  assert.equal(groupFits("com.copy.org.hibernate", "hibernate/orm"), false); assert.equal(groupFits("com.github.other.square", "square/x"), false); assert.equal(groupFits("io.github.square", "square/x"), true);
+  assert.deepEqual(names({ pom: "<project><groupId>${g}</groupId><artifactId>../x</artifactId></project>" }, "o/lib", []), []); });
+test("Maven dependencies are read from a pom, Gradle files and a version catalogue", () => {
+  const of = f => usedPackages(f).map(u => u.system + " " + u.name + (u.dev ? "*" : ""));
+  assert.deepEqual(of({ pom: "<dependencyManagement><dependencies><dependency><groupId>m.m</groupId><artifactId>bom</artifactId></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>a.b</groupId><artifactId>c</artifactId></dependency><dependency><groupId>${p}</groupId><artifactId>x</artifactId></dependency><dependency><groupId>j</groupId><artifactId>u</artifactId><scope>test</scope></dependency></dependencies>" }), ["MAVEN a.b:c", "MAVEN j:u*"]);
+  assert.deepEqual(of({ kts: 'dependencies {\n  implementation("a.b:c:1.0")\n  testImplementation("j:u:4")\n  implementation(project(":x"))\n}' }), ["MAVEN a.b:c", "MAVEN j:u*"]);
+  assert.deepEqual(of({ catalog: '[libraries]\na = { module = "a.b:c", version.ref = "x" }\nb = { group = "d.e", name = "f" }\nc = "g.h:i:1.0"' }), ["MAVEN a.b:c", "MAVEN d.e:f", "MAVEN g.h:i"]); });

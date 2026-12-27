@@ -7,6 +7,7 @@
 // `pick` keeps only what is needed, because the Worker stores every answer until the map is done. The same calls
 // must always come in the same words: the Worker runs collect() again from the start and answers from that store.
 import { fits, usedPackages, mostUsed } from "./uses.js";
+import { mavenNames, pomOf } from "./maven.js";
 import { readNow, placesOf } from "./now.js";
 export const LIMITS = { prs: 1000, projects: 40, own: 10, packages: 25, openings: 12, repos: 30, uses: 60 };
 const DEPS = "https://api.deps.dev/v3alpha";
@@ -42,14 +43,16 @@ export function manifestNames(files, repoName) {
 
 /** lines: the newest version of each of the latest six release lines (1.x, 2.x, but 0.1.x, 0.2.x), the default one first. older: up to 30 versions before the default one, newest first. */
 const line = v => v.split(".").slice(0, v.startsWith("0.") ? 2 : 1).join(".");
-export function versionsToMeasure(versions) {
+// Maven builds name exact versions, so dependents spread over many of them, and stable ones may end in a word.
+const STABLE = { MAVEN: /^\d+(\.\d+)*([.-](Final|RELEASE|GA|jre))?$/ };
+export function versionsToMeasure(versions, system) {
   const def = versions.find(v => v.isDefault), seen = new Set(), out = [];
   if (def) { out.push(def.versionKey.version); seen.add(line(def.versionKey.version)); }
-  const stable = versions.filter(v => /^\d+(\.\d+)*$/.test(v.versionKey.version) && v.publishedAt)
+  const stable = versions.filter(v => (STABLE[system] || /^\d+(\.\d+)*$/).test(v.versionKey.version) && v.publishedAt)
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   for (const v of stable) {
     const major = line(v.versionKey.version);
-    if (out.length < 6 && !seen.has(major)) { seen.add(major); out.push(v.versionKey.version); }
+    if (out.length < (system === "MAVEN" ? 3 : 6) && !seen.has(major)) { seen.add(major); out.push(v.versionKey.version); }
   }
   const from = def && stable.findIndex(v => v.versionKey.version === def.versionKey.version);
   return { lines: out, older: stable.slice(from >= 0 ? from + 1 : 0).map(v => v.versionKey.version).filter(v => !out.includes(v)).slice(0, 30) };
@@ -59,7 +62,7 @@ export function versionsToMeasure(versions) {
 async function lookUp({ system, name }, net) {
   const base = `${DEPS}/systems/${system}/packages/${encodeURIComponent(name)}`;
   // Answers are kept by address; "#2" keeps this one apart from the plain lists that were stored before 27 December 2026. It is never sent.
-  const { lines: picks, older } = await net.json(base + "#2", j => versionsToMeasure(j.versions || [])) || {}; if (!picks?.length) return null;
+  const { lines: picks, older } = await net.json(base + "#2", j => versionsToMeasure(j.versions || [], system)) || {}; if (!picks?.length) return null;
   const links = await net.json(`${base}/versions/${encodeURIComponent(picks[0])}`, v => (v.relatedProjects || []).filter(p => p.relationType === "SOURCE_REPO")
     .map(p => p.projectKey?.id || "").filter(id => /^github\.com\/[\w.-]+\/[\w.-]+$/.test(id)).map(id => id.slice(11))) || [];
   return { base, picks, older, links };
@@ -82,13 +85,17 @@ async function measure({ system, name }, repo, net) {
   for (const version of picks) { const d = await ask(version); if (version === picks[0]) first = d; }
   // deps.dev counts a release line at one version, often not the newest: serde 1.0.230 had 0 and 1.0.210 had 72,510. So go back from a silent newest
   // version, far only if other lines show that the package is used, since every step is a request.
-  const goBack = async () => { const used = best?.total >= 2 * FEW;
+  const goBack = async () => { if (system === "MAVEN") { for (const version of older.slice(0, 10)) await ask(version, true); return; }
+    const used = best?.total >= 2 * FEW;
     if (!first || first[0] < FEW) for (const version of older.slice(0, used ? 30 : first ? 0 : 8)) { const d = await ask(version, true); if (d && (d[0] >= FEW || !used)) break; } };
   return { goBack, get: () => best && { system, name, ...best } };
 }
 
+const JVM = `pom:object(expression:"HEAD:pom.xml"){...B} props:object(expression:"HEAD:gradle.properties"){...B} gradle:object(expression:"HEAD:build.gradle"){...B} kts:object(expression:"HEAD:build.gradle.kts"){...B}`;
+const jvmTexts = o => Object.fromEntries(["pom", "props", "gradle", "kts"].map(k => [k, o?.[k]?.text]).filter(e => e[1]));
 const FILES = `npm:object(expression:"HEAD:package.json"){...B} py:object(expression:"HEAD:pyproject.toml"){...B}
  cfg:object(expression:"HEAD:setup.cfg"){...B} setup:object(expression:"HEAD:setup.py"){...B} cargo:object(expression:"HEAD:Cargo.toml"){...B}
+ ${JVM}
  dir:object(expression:"HEAD:packages"){... on Tree{entries{name type}}}`;
 const BLOB = `fragment B on Blob{text}`;
 const texts = o => Object.fromEntries(["npm", "py", "cfg", "setup", "cargo"].map(k => [k, o?.[k]?.text]));
@@ -100,8 +107,8 @@ export async function packagesOf(repos, net, most = LIMITS.packages) {
     const q = part.map((r, k) => { const [o, n] = r.split("/"); return `r${k}:repository(owner:${JSON.stringify(o)},name:${JSON.stringify(n)}){${FILES} crate:object(expression:${JSON.stringify(`HEAD:${n}/Cargo.toml`)}){...B}}`; }); // a Cargo workspace often keeps its main package in a folder of the same name, as serde and tokio do
     const d = await net.gql(`query{${q.join("\n")}} ${BLOB}`, {}, d => part.map((r, k) => { const o = d[`r${k}`];
       const names = manifestNames(texts(o), r.split("/")[1]), inside = o?.crate?.text ? manifestNames({ cargo: o.crate.text }, "") : [];
-      return { names: [...names, ...inside.filter(c => !names.some(a => a.system === c.system && a.name === c.name))], dirs: (o?.dir?.entries || []).filter(e => e.type === "tree" && e.name.length < 100).map(e => e.name)
-        .sort((a, b) => b.includes(r.split("/")[1]) - a.includes(r.split("/")[1]) || a.length - b.length).slice(0, 60) }; }), true) || part.map(() => ({ names: [], dirs: [] }));
+      return { jvm: jvmTexts(o), names: [...names, ...inside.filter(c => !names.some(a => a.system === c.system && a.name === c.name))], dirs: (o?.dir?.entries || []).filter(e => e.type === "tree" && e.name.length < 100).map(e => e.name)
+        .sort((a, b) => b.includes(r.split("/")[1]) - a.includes(r.split("/")[1]) || a.length - b.length).slice(0, 60) }; }), true) || part.map(() => ({ names: [], dirs: [], jvm: {} }));
     part.forEach((r, k) => found.set(r, d[k]));
   }
   const out = new Map();
@@ -113,6 +120,8 @@ export async function packagesOf(repos, net, most = LIMITS.packages) {
       names.push(...await net.gql(`query{repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){${q}}} ${BLOB}`, {},
         d => Object.values(d.repository || {}).flatMap(b => b?.text ? manifestNames({ npm: b.text }, name) : []), true) || []);
     }
+    if (Object.keys(o.jvm).length) { const listed = await net.json(`${DEPS}/projects/${encodeURIComponent("github.com/" + r)}:packageversions`, j => { const c = new Map(); for (const v of j.versions || []) if (v.versionKey?.system === "MAVEN") c.set(v.versionKey.name, (c.get(v.versionKey.name) || 0) + 1); return [...c].slice(0, 200); }) || [];
+      names.unshift(...mavenNames(o.jvm, r, listed, most > LIMITS.packages ? 8 : 3)); }
     names = names.slice(0, most);
     out.set(r, (await pool(names, 4, n => measure(n, r, net))).filter(Boolean));
   });
@@ -152,9 +161,9 @@ const same = name => name.toLowerCase().replace(/[._-]+/g, "-");
 async function wantedIn(login, given, net, say) {
   say("Reading what the account's own projects use");
   const repos = await net.gql(`query($l:String!){user(login:$l){repositories(first:${LIMITS.repos},privacy:PUBLIC,isFork:false,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){nodes{nameWithOwner
-    npm:object(expression:"HEAD:package.json"){...B} py:object(expression:"HEAD:pyproject.toml"){...B} req:object(expression:"HEAD:requirements.txt"){...B} cargo:object(expression:"HEAD:Cargo.toml"){...B}}}}} ${BLOB}`, { l: login },
-    d => (d.user?.repositories?.nodes || []).filter(Boolean).map(r => { const files = Object.fromEntries(["npm", "py", "req", "cargo"].map(k => [k, r[k]?.text])), name = r.nameWithOwner.split("/")[1];
-      return { repo: r.nameWithOwner, uses: usedPackages(files), names: [name, ...manifestNames(files, name).map(n => n.name)] }; }), true) || [];
+    npm:object(expression:"HEAD:package.json"){...B} py:object(expression:"HEAD:pyproject.toml"){...B} req:object(expression:"HEAD:requirements.txt"){...B} cargo:object(expression:"HEAD:Cargo.toml"){...B} ${JVM} catalog:object(expression:"HEAD:gradle/libs.versions.toml"){...B}}}}} ${BLOB}`, { l: login },
+    d => (d.user?.repositories?.nodes || []).filter(Boolean).map(r => { const files = Object.fromEntries(["npm", "py", "req", "cargo", "pom", "gradle", "kts", "catalog"].map(k => [k, r[k]?.text])), name = r.nameWithOwner.split("/")[1];
+      return { repo: r.nameWithOwner, uses: usedPackages(files), names: [name, ...manifestNames(files, name).map(n => n.name), ...(files.pom ? [`${pomOf(files.pom).group}:${pomOf(files.pom).artifact}`] : [])] }; }), true) || [];
   // Packages of the account's own would take the places of those that somebody else keeps up.
   const mine = new Set(repos.flatMap(r => r.names).map(same)), listed = repos.map(r => ({ repo: r.repo, uses: r.uses.filter(u => !mine.has(same(u.name))) })).filter(r => r.uses.length);
   const named = mostUsed(listed, Infinity), packages = named.slice(0, LIMITS.uses), out = { repos: listed.length, named: named.length, packages: packages.length, lost: 0, openings: [], quiet: [] }; if (!packages.length) return out;

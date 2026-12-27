@@ -1,4 +1,5 @@
 import { el, showTip, ECO, why } from "./app.js";
+import { label } from "./words.js";
 /** The logo's three shapes, as in brand/logo.svg, with their colours on a dark ground. */
 const LOGO = [["M 17.809 75.191 A 41.000 41.000 0 0 1 75.791 17.209 Z","#E4EEF0"],["M 81.238 23.962 A 40.500 40.500 0 0 1 23.962 81.238 L 30.114 75.086 A 31.800 31.800 0 0 0 75.086 30.114 Z","#E4EEF0"],["M 71.550 33.650 A 26.800 26.800 0 0 1 33.650 71.550 L 39.801 65.399 A 18.100 18.100 0 0 0 65.399 39.801 Z","#5B8DEF"]];
 /** Force-directed view: account, projects, their most used package with its downstream dots, and open issues. */
@@ -9,7 +10,7 @@ export function graph(d, unit) {
   const list = d.projects; list.forEach((p, i) => {
     const a = i * 2.39996, k = p.packages[0], dots = k ? k.total / unit : 0, field = dots >= 1 ? 3 * Math.sqrt(dots) + 5 : 4;
     const r = add({ kind: "repo", p, r: p.own ? 8 : 4 + Math.min(9, Math.sqrt(p.prs) * 1.6), name: p.repo.split("/")[1], x: Math.cos(a) * 200, y: Math.sin(a) * 200 }, me, k ? 150 + field * .7 : 110);
-    if (k) add({ kind: "pack", k, dots, r: field, name: k.name, p, x: Math.cos(a) * 330, y: Math.sin(a) * 330 }, r, field + 26);
+    if (k) add({ kind: "pack", k, dots, r: field, name: label(k), p, x: Math.cos(a) * 330, y: Math.sin(a) * 330 }, r, field + 26);
     for (const o of d.openings.filter(o => o.repo === p.repo)) add({ kind: "open", o, r: 5, name: "#" + o.number, x: Math.cos(a) * 240, y: Math.sin(a) * 240 + o.number % 7 }, r, 26);
   });
   me.x = me.y = 0;
@@ -27,7 +28,7 @@ export function graph(d, unit) {
   };
   const fit = () => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const m of nodes) { x0 = Math.min(x0, m.x - m.r); x1 = Math.max(x1, m.x + m.r); y0 = Math.min(y0, m.y - m.r); y1 = Math.max(y1, m.y + m.r + 14); }
     view.k = Math.min(W / (x1 - x0 + 50), H / (y1 - y0 + 60), 1.6); view.x = -(x0 + x1) / 2 * view.k; view.y = -(y0 + y1) / 2 * view.k; };
-  const colours = () => { const c = getComputedStyle(document.documentElement); css = Object.fromEntries(["water", "land", "ink", "soft", "line", "stream", "NPM", "PYPI", "CARGO"].map(k => [k, c.getPropertyValue("--" + k).trim()])); };
+  const colours = () => { const c = getComputedStyle(document.documentElement); css = Object.fromEntries(["water", "land", "ink", "soft", "line", "stream", "NPM", "PYPI", "CARGO", "MAVEN"].map(k => [k, c.getPropertyValue("--" + k).trim()])); };
   const draw = (shift = 0) => {
     g.setTransform(D, 0, 0, D, shift * D, 0); g.clearRect(0, 0, W, H); g.translate(W / 2 + view.x, H / 2 + view.y); g.scale(view.k, view.k);
     const focus = hot || picked, lit = m => !focus || near.get(focus).has(m) || (focus.p && focus.p === m.p), fade = m => g.globalAlpha = lit(m) ? 1 : .15;
@@ -86,7 +87,7 @@ export function graph(d, unit) {
   const picture = ({ title, facts, foot }) => {
     const out = el("canvas", { width: 2400, height: 1260 }), was = { g, D, W, H, view, hot, picked, css }, font = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif';
     g = out.getContext("2d"); D = 2; W = 730; H = 630; view = {}; hot = picked = null;
-    css = { water: "#10242F", land: "#10242F", ink: "#E4EEF0", soft: "#A0B7BF", line: "#31505E", stream: "#5FB4C4", NPM: "#3F8FE0", PYPI: "#C9921A", CARGO: "#D44A86" };
+    css = { water: "#10242F", land: "#10242F", ink: "#E4EEF0", soft: "#A0B7BF", line: "#31505E", stream: "#5FB4C4", NPM: "#3F8FE0", PYPI: "#C9921A", CARGO: "#D44A86", MAVEN: "#648232" };
     fit(); draw(470);
     g.setTransform(2, 0, 0, 2, 0, 0); g.globalCompositeOperation = "destination-over"; g.fillStyle = css.water; g.fillRect(0, 0, 1200, 630); g.globalCompositeOperation = "source-over";
     g.textAlign = "left"; g.textBaseline = "alphabetic";

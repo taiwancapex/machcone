@@ -3,7 +3,7 @@ import { project } from "./project.js";
 import { ANY, problemsFor } from "./problems.js";
 import { n, s, top, down, measured, headline, facts, unitFor, targetFrom } from "./words.js";
 const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
-export const ECO = { NPM: "npm", PYPI: "PyPI", CARGO: "crates.io" };
+export const ECO = { NPM: "npm", PYPI: "PyPI", CARGO: "crates.io", MAVEN: "Maven" };
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 export const svg = (tag, at, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); e.append(...kids); return e; };
 const tip = el("div", { id: "tip", hidden: true }); document.body.append(tip);
@@ -74,7 +74,7 @@ function show(d) {
   $("#notes").replaceChildren(...[
     "Downstream means packages that depend on the project, directly or through other packages, as resolved by deps.dev. It describes the project, not the size of one person's share in it.",
     "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
-    "A package counts only if the project's own manifest names it and its registry page links back. Applications, documentation and Go modules have no count here, which does not make them small.",
+    "A package counts only if the project's own manifest names it and its registry page links back. For Maven the group is what has to fit, and since builds there name exact versions, those counts are especially low. Applications, documentation and Go modules have no count here, which does not make them small.",
     d.cut ? "This account touches so many packages that some were left out." : "", d.read < d.merged ? `Only the latest ${n(d.read)} of ${n(d.merged)} merged pull requests were read.` : "", d.repos > given.length ? `${given.length} of ${n(d.repos)} projects were measured: those with the most merged work and those with the most stars.` : "",
     `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub${d.places?.sites.length ? `, ${d.places.sites.map(p => p.site).join(", ")}` : ""} and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
   places(d.places); jump(d); age(d);
@@ -142,7 +142,7 @@ function openings(d) {
   if (d.wanted) wanted(d.wanted);
 }
 function wanted(w) {
-  $("#from").textContent = !w.packages ? "No package.json, pyproject.toml, requirements.txt or Cargo.toml in the top folder of its public repositories names a package, so there is nothing to look up."
+  $("#from").textContent = !w.packages ? "No package.json, pyproject.toml, requirements.txt, Cargo.toml, pom.xml or Gradle file in the top folder of its public repositories names a package, so there is nothing to look up."
     : `${w.named > w.packages ? `${n(w.packages)} of ` : ""}${s(w.named, "package")} named in the top folder of ${s(w.repos, "public repository", "public repositories")} ${w.named === 1 ? "was" : "were"} checked for issues that ask for help.${w.lost ? ` For ${n(w.lost)} of them the registry names no GitHub repository.` : ""}`;
   const about = o => [o.first ? "Marked as a good first issue" : "The project asks for help with this", `${o.package} is used by ${o.by.map(r => r.split("/")[1]).join(", ")}`, `last active ${new Date(o.updated).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`].join(", ");
   fill("#asks", "#moreasks", w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, about(o))))));

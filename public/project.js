@@ -40,7 +40,7 @@ export function project(d, again) {
     "People are in the order of their latest merge, not of importance. Reviews, issues and commits pushed without a pull request do not show here.",
     d.read < d.merged ? `Only the latest ${n(d.read)} of ${n(d.merged)} merged pull requests were read, so earlier contributors can be missing.` : "",
     d.bots ? `${s(d.bots, "merge")} of bots ${d.bots === 1 ? "is" : "are"} left out.` : "", d.unnamed ? `${s(d.unnamed, "merge")} by accounts that no longer exist or are not shown here ${d.unnamed === 1 ? "is" : "are"} left out.` : "",
-    d.packages.length ? "Package counts are lower bounds, as resolved by deps.dev. A package counts only if the project's own manifest names it and its registry page links back." : `No npm, PyPI or Cargo package was found that ${name} publishes and that links back to it. Applications, documentation and Go modules have no count here, which does not make them small.`,
+    d.packages.length ? "Package counts are lower bounds, as resolved by deps.dev. A package counts only if the project's own manifest names it and its registry page links back." + (d.packages.some(k => k.system === "MAVEN") ? " For Maven the group is what has to fit, and since builds there name exact versions, those counts are especially low." : "") : `No npm, PyPI, Cargo or Maven package was found that ${name} publishes and that links back to it. Applications, documentation and Go modules have no count here, which does not make them small.`,
     d.cut ? "This project has so many packages that some were left out." : "",
     `Read on ${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
 }

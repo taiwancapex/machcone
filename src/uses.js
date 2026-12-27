@@ -1,5 +1,6 @@
+import { mavenUses } from "./maven.js";
 // Which packages an account's own public repositories list, read from the manifests in their top folder.
-const FITS = { NPM: /^(@[a-z\d~-][\w.~-]*\/)?[a-z\d_~-][\w.~-]*$/i, PYPI: /^[a-z\d][\w.-]*$/i, CARGO: /^[a-z\d][\w-]*$/i };
+const FITS = { NPM: /^(@[a-z\d~-][\w.~-]*\/)?[a-z\d_~-][\w.~-]*$/i, PYPI: /^[a-z\d][\w.-]*$/i, CARGO: /^[a-z\d][\w-]*$/i, MAVEN: /^[\w-]+(\.[\w-]+)*:[\w.-]+$/ };
 /** The names are strangers' text and end up in addresses, so anything a registry would refuse is dropped. */
 export const fits = (system, name) => typeof name === "string" && name.length <= 214 && FITS[system].test(name);
 
@@ -26,7 +27,7 @@ function toml(text, seen) {
 }
 
 /** [{ system, name, dev }] for one repository. `dev` marks what only its developers need. */
-export function usedPackages({ npm, py, req, cargo }) {
+export function usedPackages({ npm, py, req, cargo, ...jvm }) {
   const out = new Map(), add = (system, name, dev) => { if (!fits(system, name)) return; const k = `${system} ${name.toLowerCase()}`, old = out.get(k); if (!old) out.set(k, { system, name, dev }); else old.dev &&= dev; };
   if (npm) try { const j = JSON.parse(npm);
     for (const [part, dev] of [["dependencies", false], ["peerDependencies", false], ["optionalDependencies", false], ["devDependencies", true]])
@@ -42,6 +43,7 @@ export function usedPackages({ npm, py, req, cargo }) {
     if (m[2]) { if (key === undefined) add("CARGO", m[2], m[1] === "dev-"); return; }
     if (key && !/\b(path|git|workspace)\s*=/.test(value) && !/\.workspace$/.test(key)) add("CARGO", value.match(/\bpackage\s*=\s*"([^"]+)"/)?.[1] || key, m[1] === "dev-");
   });
+  for (const [name, dev] of mavenUses(jvm)) add("MAVEN", name, dev);
   return [...out.values()];
 }
 

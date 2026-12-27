@@ -2,8 +2,8 @@
 import { unitFor, n, s } from "../public/words.js";
 const esc = t => String(t).replace(/[^\x09\x20-\ud7ff\ue000-\ufffd]|[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c] || "");
 const cut = (t, most) => { const c = [...String(t)]; return c.length > most ? c.slice(0, most - 1).join("") + "…" : c.join(""); };
-const LIGHT = "--bg:#F8FAFA;--ink:#122C38;--soft:#4C6570;--line:#C3D0D4;--mark:#0B2545;--wave:#1D4ED8;--NPM:#1F5FB8;--PYPI:#B87A00;--CARGO:#B8326F";
-const DARK = "--bg:#10242F;--ink:#E4EEF0;--soft:#A0B7BF;--line:#31505E;--mark:#E4EEF0;--wave:#5B8DEF;--NPM:#3F8FE0;--PYPI:#C9921A;--CARGO:#D44A86";
+const LIGHT = "--bg:#F8FAFA;--ink:#122C38;--soft:#4C6570;--line:#C3D0D4;--mark:#0B2545;--wave:#1D4ED8;--NPM:#1F5FB8;--PYPI:#B87A00;--CARGO:#B8326F;--MAVEN:#286400";
+const DARK = "--bg:#10242F;--ink:#E4EEF0;--soft:#A0B7BF;--line:#31505E;--mark:#E4EEF0;--wave:#5B8DEF;--NPM:#3F8FE0;--PYPI:#C9921A;--CARGO:#D44A86;--MAVEN:#648232";
 const LOGO = [["mark", "M 17.809 75.191 A 41 41 0 0 1 75.791 17.209 Z"], ["mark", "M 81.238 23.962 A 40.5 40.5 0 0 1 23.962 81.238 L 30.114 75.086 A 31.8 31.8 0 0 0 75.086 30.114 Z"], ["wave", "M 71.55 33.65 A 26.8 26.8 0 0 1 33.65 71.55 L 39.801 65.399 A 18.1 18.1 0 0 0 65.399 39.801 Z"]];
 const W = 480;
 const coloursOf = theme => theme === "dark" ? `:root{${DARK}}` : theme === "light" ? `:root{${LIGHT}}` : `:root{${LIGHT}}@media(prefers-color-scheme:dark){:root{${DARK}}}`;

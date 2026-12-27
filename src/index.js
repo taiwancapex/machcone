@@ -6,7 +6,7 @@ import { visitor, network } from "./visitor.js";
 import { card, projectCard } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
 import { opened } from "./count.js";
-import { measured, headline, facts, top, projectTitle, projectFacts } from "../public/words.js";
+import { measured, headline, facts, top, label, projectTitle, projectFacts } from "../public/words.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const RULES = {
@@ -17,7 +17,7 @@ const RULES = {
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
-  since: 1798359625000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
+  since: 1798361454000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
 };
 class Pause extends Error {}                       // this alarm has used its calls; go on in the next one
 class Later extends Error { constructor(until) { super("GitHub asked to wait"); this.until = until; } }
@@ -94,7 +94,7 @@ export class Desk extends DurableObject {
   /** The few words of a project's finished page for its card, which keeps that page up to date like the card of an account. */
   async projectBrief(repo) { const key = repo.toLowerCase(), is = this.look(key), d = is.code === 200 && JSON.parse(is.body); if (!d) return null;
     if (Date.parse(d.at) < Date.now() - RULES.cardAge && this.waiting().length < RULES.cardQueue && !this.one("SELECT 1 FROM jobs WHERE login=?", key)) { this.enqueue(key); await this.plan(); }
-    return { repo: d.repo, people: d.people.length, least: d.read < d.merged || d.unnamed > 0, top: d.packages[0] ? { name: d.packages[0].name, system: d.packages[0].system, total: d.packages[0].total } : null }; }
+    return { repo: d.repo, people: d.people.length, least: d.read < d.merged || d.unnamed > 0, top: d.packages[0] ? { name: label(d.packages[0]), system: d.packages[0].system, total: d.packages[0].total } : null }; }
   enqueue(key) { const n = +(this.meta("n") || 0) + 1; this.meta("n", n);
     this.jobs("INSERT OR REPLACE INTO jobs(login,n,turn,at,say) VALUES(?,?,(SELECT COALESCE(MAX(turn),0)+1 FROM jobs),?,'Starting')", key, n, Date.now()); }
 
@@ -271,7 +271,7 @@ export class Desk extends DurableObject {
   }
 }
 
-const brief = d => ({ login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: top(p).name, system: top(p).system, total: top(p).total })) });
+const brief = d => ({ login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: label(top(p)), system: top(p).system, total: top(p).total })) });
 const parse = t => { try { return JSON.parse(t); } catch { return null; } };
 
 /** /card/<login>.svg and /card/<owner>/<project>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */

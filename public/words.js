@@ -1,12 +1,14 @@
 // What a map says in one sentence, and how it counts dots. The page, the link preview and the README card all use this file.
 export const n = x => x.toLocaleString("en-US");
 export const s = (c, one, many = one + "s") => `${n(c)} ${c === 1 ? one : many}`;
+/** A Maven name without its group, where a name stands in a sentence or a picture. Lists show it whole. */
+export const label = k => k.system === "MAVEN" ? k.name.split(":")[1] : k.name;
 export const top = p => p.packages[0], down = p => top(p)?.total || 0;
 export const measured = d => d.projects.filter(p => p.packages.length).sort((a, b) => down(b) - down(a));
 export function headline(d) {
   const shown = measured(d), who = d.name || d.login, lead = shown.find(p => !p.own) || shown[0];
   return !lead ? `${who} has no measurable downstream yet`
-    : lead.own ? `At least ${s(down(lead), "package")} build on ${top(lead).name}, which ${who} owns` : `${who} has ${s(lead.prs, "pull request")} in ${top(lead).name}, which at least ${s(down(lead), "package")} depend on`;
+    : lead.own ? `At least ${s(down(lead), "package")} build on ${label(top(lead))}, which ${who} owns` : `${who} has ${s(lead.prs, "pull request")} in ${label(top(lead))}, which at least ${s(down(lead), "package")} depend on`;
 }
 export const facts = d => d.merged ? `${s(d.merged, "public pull request")} merged into ${d.read < d.merged ? "more than " : ""}${s(d.repos, "project")} owned by others, and ${s(d.reviewed, "pull request")} reviewed there.`
   : "No public pull request has been merged into somebody else's project yet. The first one starts this map.";
@@ -23,6 +25,6 @@ export function targetFrom(text) {
 }
 export const projectTitle = d => { const c = d.people.length, who = s(c, "person has", "people have");
   return !c ? `No merged work by a person was found in ${d.repo}` : d.read < d.merged ? `${who} work among the latest ${n(d.read)} merges in ${d.repo}` : `${d.unnamed ? "At least " : ""}${who} merged work in ${d.repo}`; };
-export const projectFacts = d => { const k = d.packages[0]; return `${s(d.merged, "pull request")} merged${k ? `, and at least ${s(k.total, "package")} depend on ${k.name}` : ""}.`; };
+export const projectFacts = d => { const k = d.packages[0]; return `${s(d.merged, "pull request")} merged${k ? `, and at least ${s(k.total, "package")} depend on ${label(k)}` : ""}.`; };
 /** One dot stands for this many packages: the smallest 1, 2 or 5 times a power of ten that needs at most `most` dots. */
 export function unitFor(max, most = 600) { for (let e = 1; ; e *= 10) for (const m of [1, 2, 5]) if (max / (m * e) <= most) return m * e; }
