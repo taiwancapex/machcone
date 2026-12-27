@@ -115,6 +115,10 @@ test("a followed link to our other sites is counted, and nothing else is accepte
   const days = async () => Object.values((await call("/api/days"))[1].days)[0], was = await days(), post = (body, h = {}) => fetch(base + "/api/left", { method: "POST", headers: { origin: base, "content-type": "application/json", ...h }, body: JSON.stringify(body) }).then(r => r.status);
   assert.deepEqual([await post({ to: "nullcline" }), await post({ to: "alice" }), await post(null), await post({ to: "nullcline" }, { origin: "https://other.example" })], [204, 400, 400, 403]);
   const now = await days(); assert.equal(now["to-nullcline"], (was["to-nullcline"] || 0) + 1); assert.doesNotMatch(JSON.stringify(now), /alice/); });
+test("feedback keeps the text and the kind of page, and nothing else is accepted", async () => {
+  const post = (body, h = {}, ip = "198.51.100.90") => fetch(base + "/api/feedback", { method: "POST", headers: { origin: base, "content-type": "application/json", "cf-connecting-ip": ip, ...h }, body: JSON.stringify(body) }).then(r => r.status);
+  assert.deepEqual([await post({ page: "/u", message: "Which\u0007 dot is mine?" }), await post({ page: "/", message: "Clear" }), await post({ page: "/u/alice", message: "x" }), await post({ page: "/", message: "  " }), await post({ page: "/", message: "x".repeat(1001) }), await post(null), await post({ page: "/", message: "x" }, { origin: "https://other.example" }), await post({ page: "/", message: "x".repeat(9000) })], [201, 201, 400, 400, 400, 400, 403, 413]);
+  const flood = []; for (let i = 0; i < 12; i++) flood.push(await post({ page: "/", message: "again" }, {}, "198.51.100.91")); assert.ok(flood.includes(429)); });
 test("visits from other countries are counted once more", () => {
   const req = (country, ua = "Chrome") => ({ cf: { country }, headers: new Headers({ "user-agent": ua }) }), of = (r, home = "NZ") => apart(["map", "from-github"], r, home);
   assert.deepEqual(of(req("FR")), ["map", "from-github", "abroad-map", "abroad-from-github"]);

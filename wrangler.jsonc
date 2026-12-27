@@ -15,7 +15,10 @@
     "EXAMPLES": "sindresorhus antfu simonw tiangolo charliermarsh dtolnay BurntSushi epage cowtowncoder raphw chalk/chalk pallets/click serde-rs/serde google/gson" },
   "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
+  // What visitors say about a page, shared with Hindcast. Read it with tools/feedback.mjs.
+  "d1_databases": [{ "binding": "FEEDBACK", "database_name": "site-feedback", "database_id": "5e98abfb-8b0e-40a5-8029-e29a46131fad" }],
   // namespace_id must be unique within the Cloudflare account; Nullcline uses 380401 to 380404.
   "ratelimits": [{ "name": "API_LIMITER", "namespace_id": "380501", "simple": { "limit": 120, "period": 60 } },
-    { "name": "CARD_LIMITER", "namespace_id": "380502", "simple": { "limit": 600, "period": 60 } }]
+    { "name": "CARD_LIMITER", "namespace_id": "380502", "simple": { "limit": 600, "period": 60 } },
+    { "name": "FEEDBACK_LIMITER", "namespace_id": "380503", "simple": { "limit": 5, "period": 60 } }]
 }

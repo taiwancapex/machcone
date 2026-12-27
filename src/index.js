@@ -6,6 +6,7 @@ import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
 import { LEFT, apart, opened } from "./count.js";
+import { feedback } from "./feedback.js";
 import { measured, headline, facts, top, label, projectTitle, projectFacts } from "../public/words.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -329,11 +330,12 @@ export default {
         if (r !== null && !validRepo(r)) return reply(says(400, "That is not a GitHub project."));
         return reply(r !== null || validLogin(u) ? await desk.look(u, after) : says(400, "That is not a GitHub username."));
       }
-      if (req.method === "POST" && ["/api/map", "/api/renew", "/api/opt-out", "/api/left"].includes(url.pathname)) {
+      if (req.method === "POST" && ["/api/map", "/api/renew", "/api/opt-out", "/api/left", "/api/feedback"].includes(url.pathname)) {
         // Another site must not spend a visitor's requests.
         if (req.headers.get("origin") !== url.origin || !(req.headers.get("content-type") || "").startsWith("application/json")) return reply(says(403, "Use the page to send this."));
-        if (+(req.headers.get("content-length") || 1e9) > 500) return reply(says(413, "Too large."));
+        if (+(req.headers.get("content-length") || 1e9) > (url.pathname === "/api/feedback" ? 6000 : 500)) return reply(says(413, "Too large."));
         const b = await req.json().catch(() => null);
+        if (url.pathname === "/api/feedback") return reply(await feedback(b, ip, env));
         if (url.pathname === "/api/left") { if (!LEFT.includes(b?.to)) return reply(says(400, "Unknown site.")); await desk.count(...apart(["to-" + b.to], req, env.HOME_COUNTRY)); return new Response(null, { status: 204 }); }
         if (url.pathname === "/api/map" && typeof b?.r === "string") return reply(validRepo(b.r) ? await desk.ask(b.r, ip) : says(400, "That is not a GitHub project."));
         if (typeof b?.u !== "string" || !validLogin(b.u)) return reply(says(400, "That is not a GitHub username."));
