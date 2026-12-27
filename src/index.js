@@ -5,7 +5,7 @@ import { collectProject, peopleIn } from "./project.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
-import { opened } from "./count.js";
+import { LEFT, apart, opened } from "./count.js";
 import { measured, headline, facts, top, label, projectTitle, projectFacts } from "../public/words.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -63,7 +63,7 @@ export class Desk extends DurableObject {
   /** Daily totals and nothing else: no username, address or time of day. A total stops at countMost, so that a flood cannot use up the day's writes. */
   count(...what) { const day = new Date().toISOString().slice(0, 10); if (this.today !== day) { this.today = day; this.totals = Object.fromEntries(this.sql.exec("SELECT what, c FROM days WHERE day=?", day).toArray().map(d => [d.what, d.c])); }
     for (const w of what) { if ((this.totals[w] || 0) >= RULES.countMost) continue; this.totals[w] = (this.totals[w] || 0) + 1; this.sql.exec("INSERT OR REPLACE INTO days VALUES(?,?,?)", day, w, this.totals[w]); } }
-  days() { const out = {}; for (const d of this.sql.exec("SELECT day, what, c FROM days ORDER BY day DESC, what LIMIT 2000").toArray()) (out[d.day] ||= {})[d.what] = d.c; return { note: `Totals per UTC day. None goes above ${RULES.countMost}.`, days: out }; }
+  days() { const out = {}; for (const d of this.sql.exec("SELECT day, what, c FROM days ORDER BY day DESC, what LIMIT 2000").toArray()) (out[d.day] ||= {})[d.what] = d.c; return { note: `Totals per UTC day. None goes above ${RULES.countMost}. "abroad-" counts the visits from outside the maintainers' country once more.`, days: out }; }
 
   /** What there is for an account or a project now. With `after`, a map that is not newer than that time does not count. */
   look(login, after = 0) {
@@ -308,7 +308,7 @@ export default {
   async fetch(req, env, ctx) {
     try {
       const url = new URL(req.url), ip = visitor(req.headers.get("cf-connecting-ip") || "none"), desk = env.DESK.getByName("desk");
-      const seen = page => { const what = opened(req, page); if (what) ctx.waitUntil(desk.count(...what).catch(() => {})); };
+      const seen = page => { const what = opened(req, page); if (what) ctx.waitUntil(desk.count(...apart(what, req, env.HOME_COUNTRY)).catch(() => {})); };
       if (url.pathname === "/") { seen("front"); return await env.ASSETS.fetch(req); }
       const [, kind, name] = url.pathname.match(/^\/(u|card)\/([^/]+?)\/?$/) || [];
       if (kind && ["GET", "HEAD"].includes(req.method)) { const u = kind === "card" ? name.replace(/\.(svg|png)$/, "") : name;
@@ -329,11 +329,12 @@ export default {
         if (r !== null && !validRepo(r)) return reply(says(400, "That is not a GitHub project."));
         return reply(r !== null || validLogin(u) ? await desk.look(u, after) : says(400, "That is not a GitHub username."));
       }
-      if (req.method === "POST" && ["/api/map", "/api/renew", "/api/opt-out"].includes(url.pathname)) {
+      if (req.method === "POST" && ["/api/map", "/api/renew", "/api/opt-out", "/api/left"].includes(url.pathname)) {
         // Another site must not spend a visitor's requests.
         if (req.headers.get("origin") !== url.origin || !(req.headers.get("content-type") || "").startsWith("application/json")) return reply(says(403, "Use the page to send this."));
         if (+(req.headers.get("content-length") || 1e9) > 500) return reply(says(413, "Too large."));
         const b = await req.json().catch(() => null);
+        if (url.pathname === "/api/left") { if (!LEFT.includes(b?.to)) return reply(says(400, "Unknown site.")); await desk.count(...apart(["to-" + b.to], req, env.HOME_COUNTRY)); return new Response(null, { status: 204 }); }
         if (url.pathname === "/api/map" && typeof b?.r === "string") return reply(validRepo(b.r) ? await desk.ask(b.r, ip) : says(400, "That is not a GitHub project."));
         if (typeof b?.u !== "string" || !validLogin(b.u)) return reply(says(400, "That is not a GitHub username."));
         if (url.pathname === "/api/map") return reply(await desk.ask(b.u, ip));

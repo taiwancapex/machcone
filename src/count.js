@@ -7,3 +7,10 @@ export function opened(req, page) {
   let host = ""; try { host = new URL(req.headers.get("referer")).hostname; } catch {}
   return [page, "from-" + (host ? SITES.find(([, is]) => is.test(host))?.[0] || "other" : "nowhere")];
 }
+/** Our other sites, as public/left.js names them. */
+export const LEFT = ["taiwancapex", "nullcline", "hindcast"];
+/** The same totals once more as `abroad-`, for visits from outside the maintainers' country (the secret HOME_COUNTRY), whose own visits would hide the few others. */
+export function apart(what, req, home) {
+  const from = req.cf?.country; // T1 is Tor and XX unknown
+  return home && from && !["XX", "T1", home].includes(from) && !/Headless/.test(req.headers.get("user-agent") || "") ? [...what, ...what.map(w => "abroad-" + w)] : what;
+}

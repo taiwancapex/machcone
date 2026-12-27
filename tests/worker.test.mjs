@@ -1,7 +1,7 @@
 // The whole Worker under `wrangler dev`, with a fake GitHub and a fake deps.dev.
 import test, { before, after } from "node:test"; import assert from "node:assert/strict";
 import http from "node:http"; import { spawn, execSync } from "node:child_process"; import { mkdtempSync, rmSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import net from "node:net";
-import { visitor } from "../src/visitor.js";
+import { visitor } from "../src/visitor.js"; import { apart } from "../src/count.js";
 const free = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let base, start, child, fake, dir, log = "";
@@ -111,6 +111,14 @@ test("daily totals count visits of browsers and carry no names", async () => {
   const get = (p, h) => fetch(base + p, { headers: { "cf-connecting-ip": "192.0.2.12", ...h } }).then(r => r.text()), days = async () => Object.values(JSON.parse(await get("/api/days")).days)[0], was = await days();
   await get("/", { "sec-fetch-dest": "document", referer: "https://news.ycombinator.com/" }); await get("/u/alice", { "sec-fetch-dest": "document", referer: "https://secret.example/alice" }); await get("/u/alice"); await get("/alice/project/pull/3", { "sec-fetch-dest": "document" }); await wait(500);
   const now = await days(), more = k => (now[k] || 0) - (was[k] || 0); assert.deepEqual(["front", "map", "from-hackernews", "from-other", "address"].map(more), [1, 1, 1, 1, 1]); assert.ok(now.asked > 0 && now.made > 0); assert.doesNotMatch(JSON.stringify(now), /alice|secret/); });
+test("a followed link to our other sites is counted, and nothing else is accepted", async () => {
+  const days = async () => Object.values((await call("/api/days"))[1].days)[0], was = await days(), post = (body, h = {}) => fetch(base + "/api/left", { method: "POST", headers: { origin: base, "content-type": "application/json", ...h }, body: JSON.stringify(body) }).then(r => r.status);
+  assert.deepEqual([await post({ to: "nullcline" }), await post({ to: "alice" }), await post(null), await post({ to: "nullcline" }, { origin: "https://other.example" })], [204, 400, 400, 403]);
+  const now = await days(); assert.equal(now["to-nullcline"], (was["to-nullcline"] || 0) + 1); assert.doesNotMatch(JSON.stringify(now), /alice/); });
+test("visits from other countries are counted once more", () => {
+  const req = (country, ua = "Chrome") => ({ cf: { country }, headers: new Headers({ "user-agent": ua }) }), of = (r, home = "NZ") => apart(["map", "from-github"], r, home);
+  assert.deepEqual(of(req("FR")), ["map", "from-github", "abroad-map", "abroad-from-github"]);
+  for (const r of [of(req("NZ")), of(req("XX")), of(req("T1")), of(req(undefined)), of(req("FR", "HeadlessChrome/140")), of(req("FR"), "")]) assert.deepEqual(r, ["map", "from-github"]); });
 test("every page in the sitemap answers, names itself as canonical and may be indexed", async () => {
   const site = "https://machcone.taiwancapex.com", urls = [...(await (await fetch(base + "/sitemap.xml")).text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]); assert.equal(urls.length, 3); assert.match(await (await fetch(base + "/robots.txt")).text(), /Sitemap: https:/);
   for (const u of urls) { const r = await fetch(u.replace(site, base), { redirect: "manual" }), page = await r.text(); assert.equal(r.status, 200, u); assert.ok(page.includes(`<link rel="canonical" href="${u}">`), u); assert.doesNotMatch(page, /noindex/); assert.match(page, /name="description"/);
