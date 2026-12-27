@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test"; import assert from "node:assert/strict";
 import { card } from "../src/card.js"; import { peopleIn } from "../src/project.js"; import { unitFor, loginFrom, targetFrom, projectTitle } from "../public/words.js";
 import { PROBLEMS, problemsFor } from "../public/problems.js";
-import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard } from "../src/card.js";
+import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard, badge } from "../src/card.js";
 import { mavenNames, groupsOf, groupFits, pomOf } from "../src/maven.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
 import { validLogin, pathFrom, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
@@ -112,7 +112,7 @@ test("a typed or pasted project leads to its page, everything else to an account
   for (const s of ["a", "a/", "a/..", "a/b/c", "-a/b", 'a/b"', "a/b c"]) assert.equal(validRepo(s), false, s); assert.ok(validRepo("a/.github")); });
 test("the path of a GitHub address leads to its account or project", () => {
   for (const [path, to] of [["/a", "/u/a"], ["/@a/", "/u/a"], ["/a/b", "/r/a/b"], ["/a/b.git", "/r/a/b"], ["/a/b/tree/main/src/x.js", "/r/a/b"], ["/a/b/pull/3", "/r/a/b"], ["/orgs/a/repositories", "/u/a"], ["/sponsors/a", "/u/a"], ["/https://github.com/a/b", "/r/a/b"], ["/https:/github.com/a", "/u/a"], ["/github.com/a/b/issues/2", "/r/a/b"], ["/https://gist.github.com/a/0123abc", "/u/a"], ["/github.com", "/"],
-    ["/", null], ["/a/b/c", null], ["/topics/rust", null], ["/settings", null], ["/orgs", null], ["/u", null], ["/r/a", null], ["/api/none", null], ["/https://example.com/a", null], ["/github.com.evil.example/a", null], ["/a.php", null], ["/wp-admin/x/y.php", null]]) assert.equal(pathFrom(path), to, path); });
+    ["/", null], ["/a/b/c", null], ["/topics/rust", null], ["/settings", null], ["/orgs", null], ["/u", null], ["/r/a", null], ["/api/none", null], ["/badge/a", null], ["/https://example.com/a", null], ["/github.com.evil.example/a", null], ["/a.php", null], ["/wp-admin/x/y.php", null]]) assert.equal(pathFrom(path), to, path); });
 test("a project's people come by latest merge, without bots, deleted accounts and those who opted out", () => {
   const pr = (id, at, kind = "User") => ({ title: "t" + at, url: "u", at: `2026-01-0${at}T00:00:00Z`, author: id && { kind, id, login: "p" + id, avatar: "" } });
   const d = peopleIn([pr(1, 1), pr(1, 3), pr(2, 4), pr(3, 5), pr(9, 6, "Bot"), pr(null, 7), pr(1, 2)], id => id !== 3); assert.deepEqual(d.people.map(p => [p.login, p.prs, p.last, p.title]), [["p2", 1, "2026-01-04", "t4"], ["p1", 3, "2026-01-03", "t3"]]);
@@ -137,6 +137,9 @@ test("crates.io counts only when its picture carries the number of the GitHub ac
   assert.deepEqual((await placesOf(77, "me", { links: [], npm: "me", hf: "me", gitlab: "me" }, { site: async () => null })).sites, []); });
 test("a project's card carries no markup and says when a number is a lower bound", () => {
   const svg = projectCard({ repo: "o/r", people: 2, least: true, top: { name: "<script>", total: 1 } }, "light"); assert.doesNotMatch(svg, /<script/); assert.match(svg, /At least 1 package depends on/); assert.match(svg, /At least 2 people have merged work here/); assert.match(projectCard(null, "auto"), /no page right now/); });
+test("a badge says the packages, else the people, and never an exact number for a lower bound", () => {
+  const top = { name: "<script>", total: 23272 }, a = badge({ repo: "o/r", people: 2, least: true, top }); assert.match(a, />used by</); assert.match(a, />23,272\+ packages</); assert.match(a, /At least 23,272 packages depend on &lt;script&gt;/); assert.doesNotMatch(a, /<script/);
+  assert.match(badge({ repo: "o/r", people: 1, least: false, top: null }), />1 person</); assert.match(badge({ repo: "o/r", people: 2, least: true, top: { ...top, total: 0 } }), />2\+ people</); assert.match(badge(null), /no page yet/); });
 test("a pom names its own project, not its parent's plugins or dependencies", () => {
   const pom = "<project><!-- <groupId>no.no</groupId> --><parent><groupId>org.up</groupId><artifactId>parent</artifactId></parent><artifactId>lib</artifactId><dependencies><dependency><groupId>x.y</groupId><artifactId>z</artifactId></dependency></dependencies><modules><module>lib-core</module><module>sub/lib-api</module></modules></project>";
   assert.deepEqual(pomOf(pom), { group: "org.up", artifact: "lib", packaging: "jar", modules: ["lib-core", "lib-api"] });

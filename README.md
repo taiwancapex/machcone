@@ -28,7 +28,13 @@ For a project:
 [![Who builds this](https://machcone.taiwancapex.com/card/OWNER/PROJECT.svg)](https://machcone.taiwancapex.com/r/OWNER/PROJECT)
 ```
 
-Open the map or the project page once before you add its card: a card never starts new work by itself. It follows light and dark mode, or takes `?theme=light` and `?theme=dark`. An example of an invented account:
+For a project, as a small badge in one line:
+
+```md
+[![Who builds this](https://machcone.taiwancapex.com/badge/OWNER/PROJECT.svg)](https://machcone.taiwancapex.com/r/OWNER/PROJECT)
+```
+
+Open the map or the project page once before you add its card or badge: neither starts new work by itself. A card follows light and dark mode, or takes `?theme=light` and `?theme=dark`. An example of an invented account:
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.svg"><img alt="Example card of an invented account" src="docs/card-light.svg" width="480"></picture>
 
@@ -55,7 +61,7 @@ Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` 
 - `public/graph.js`: the graph, first on the page, and the picture people share. `public/app.js`: the rest, with Rivers as the detail below. `public/privacy.html` says what is stored: keep it true.
 - `since` in `RULES`: moving it makes every earlier map an old one. Pages go on showing it, marked `old`, and ask for a new one in the background, which does not count against the visitor's limits while fewer than `cardQueue` wait.
 - `src/card.js`: the README card, `/card/<login>.svg`; `/u/<login>` is the page with its own link preview. Both read finished maps only and never start one for a new name. A card that is looked at has its map made again after a week. `public/words.js` holds the sentences that page, preview and card share.
-- `/card/<owner>/<project>.svg`: the card of a project (`projectCard`), offered on `/r/` pages. It reads the finished page only, like the other card.
+- `/card/<owner>/<project>.svg`: the card of a project (`projectCard`), and `/badge/<owner>/<project>.svg`: the same in one line (`badge`: packages of the most used one, else people). Both are offered on `/r/` pages. They read the finished page only, like the other card.
 - `src/png.js`: `/card/<login>.png`, the picture of a shared `/u/<login>` link. Its letters and logo are in `src/card-font.bin`, written by `tools/card_font.py`: run that again when the logo changes. Names in letters that the font lacks show the username.
 - `src/count.js` and `count()` in `src/index.js`: daily totals, public at `/api/days` (front page and maps opened by browsers, the kind of site they came from, maps asked for and made, cards and pictures, limits reached, GitHub addresses that led here as `address`). Never add a username, an address or a time of day.
 - The picture "How to read a map" on the front page is an invented account, drawn by `node tools/legend.mjs` between two marks in `public/index.html`: no real person stands there as the example.

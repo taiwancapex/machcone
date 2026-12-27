@@ -17,6 +17,15 @@ export function projectCard(d, theme) {
   return frame(76, theme, `${title}. ${line}.`, text(20, 34, "title", fits, [...fits].length > 38 ? ' style="font-size:16px"' : "") + text(20, 58, "soft", line));
 }
 
+const wide = t => [...t].reduce((w, c) => w + (/[\d]/.test(c) ? 7 : /[ ,.il]/.test(c) ? 4 : /[mw+]/.test(c) ? 9.4 : 6.7), 0);
+/** One line for the badges of a README: packages that depend on the project, else the people whose work it merged. textLength keeps the words inside in every font. */
+export function badge(d) {
+  const [left, right] = !d ? ["Machcone", "no page yet"] : d.top?.total ? ["used by", `${n(d.top.total)}+ package${d.top.total === 1 ? "" : "s"}`] : ["merged work", `${n(d.people)}${d.least ? "+" : ""} ${d.people === 1 ? "person" : "people"}`];
+  const a = Math.round(wide(left)), b = Math.round(wide(right)), split = a + 30, W = split + b + 14, say = !d ? "Machcone has no page of this project yet" : d.top?.total ? `At least ${s(d.top.total, "package")} ${d.top.total === 1 ? "depends" : "depend"} on ${d.top.name}` : `${d.least ? "At least " : ""}${s(d.people, "person has", "people have")} merged work here`;
+  const words = (x, len, t) => `<text x="${x}" y="14" textLength="${len}">${esc(t)}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="20" viewBox="0 0 ${W} 20" role="img" aria-label="${esc(say)}"><title>${esc(say)}</title><style>text{font:11px Verdana,"DejaVu Sans",Geneva,sans-serif;fill:#fff}</style><clipPath id="c"><rect width="${W}" height="20" rx="3"/></clipPath><g clip-path="url(#c)"><path fill="#33454E" d="M0 0h${split}v20H0z"/><path fill="#1D4ED8" d="M${split} 0h${W - split}v20h-${W - split}z"/></g><g transform="translate(5 2.5) scale(.15)" fill="#fff">${LOGO.map(([, p]) => `<path d="${p}"/>`).join("")}</g>${words(23, a, left)}${words(split + 7, b, right)}</svg>`;
+}
+
 /** `brief` is what the Desk keeps next to a map; without one the card only names the site. */
 export function card(brief, theme) {
   const rows = brief?.top || [], unit = unitFor(Math.max(1, ...rows.map(r => r.total)), 90), H = rows.length ? 104 + rows.length * 26 + 30 : 104;

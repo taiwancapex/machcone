@@ -18,7 +18,7 @@
 <div class="about"><div><h2>What a map shows</h2>
 <ul><li>Projects of others that merged the account's public pull requests, and its own projects.</li><li>For each project, how many npm, PyPI, Cargo or Maven packages depend on it, directly or through other packages, as resolved by deps.dev.</li><li>Open, unassigned issues in projects that already merged its work, and calls for help in the packages that its own repositories use.</li><li>Its open pull requests that need a change, reviews asked of it, and pull requests to its own projects without a review.</li><li>What it publishes on crates.io, and on npm, Hugging Face and GitLab if its GitHub profile links there.</li></ul>
 </div><div><h2>What a project page shows</h2>
-<ul><li>Everybody whose pull requests the project merged lately, in the order of their latest merge. Each name opens that person's map.</li><li>The packages it publishes, and how many others depend on them.</li><li>A card with both numbers for the project's README.</li></ul>
+<ul><li>Everybody whose pull requests the project merged lately, in the order of their latest merge. Each name opens that person's map.</li><li>The packages it publishes, and how many others depend on them.</li><li>A badge and a card with these numbers for the project's README.</li></ul>
 </div><div><h2>What it leaves out</h2>
 <p>There is no score and no ranking. Counts are lower bounds and overlap between projects, so they are never added up. Private repositories are never read.</p>
 <p><a href="/guide">How to find out who depends on your open source work</a></p></div></div></section>
@@ -42,7 +42,9 @@
 </article>
 <article id="project" hidden>
   <div class="who"><img id="owner" alt="" width="64" height="64"><div><h1 id="ptitle"></h1><p id="about"></p><p id="pfacts"></p><p class="acts"><a id="source" href="https://github.com/" rel="noopener">Open on GitHub</a><button id="plink">Copy link</button><button id="padd" aria-expanded="false" aria-controls="preadme">Add to README</button><button id="pagain" hidden>Read this project again</button></p></div></div>
-  <section id="preadme" class="readme" hidden aria-label="Card for the project's README"><img id="psample" alt="Preview of the card"><div><p>For the README of this project. The card is read again about once a week while somebody looks at it.</p><pre><code id="pcode"></code></pre><button id="ptake">Copy Markdown</button></div></section>
+  <section id="preadme" class="readme" hidden aria-label="Badge and card for the project's README"><p class="wide">For the README of this project. Both pictures are read again about once a week while somebody looks at them.</p>
+    <div class="line"><h2>Badge</h2><img id="pline" alt="Preview of the badge" height="20"></div><div><pre><code id="plinecode"></code></pre><button id="plinetake" aria-label="Copy Markdown of the badge">Copy Markdown</button></div>
+    <div><h2>Card</h2><img id="psample" alt="Preview of the card"></div><div><pre><code id="pcode"></code></pre><button id="ptake" aria-label="Copy Markdown of the card">Copy Markdown</button></div></section>
   <section id="who" aria-labelledby="pt"><h2 id="pt">People whose work was merged</h2><p>The latest merge comes first. Each mark is a day with merged work, and each name opens that person's map.</p><div class="axis" aria-hidden="true"><span></span><svg id="pyears"></svg><span>Latest merged work</span></div><ol id="people"></ol><button id="pmore" class="plain" hidden></button></section>
   <section id="packs"><h2>Packages downstream</h2><p id="punit"></p><ol id="plist"></ol><button id="pmorepacks" class="plain" hidden></button></section>
   <section id="pmethod"><h2>What this page leaves out</h2><ul id="pnotes"></ul><p><a href="/privacy">I do not want to be shown here</a></p></section>

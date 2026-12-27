@@ -81,11 +81,14 @@ function show(d) {
   $("#mine").href = "/privacy?u=" + encodeURIComponent(d.login);
 }
 
-/** The card for a README, behind its button. `p` is the prefix of the ids: nothing on a map, "p" on a project's page. */
-export function readme(p, pic, alt, to) { const box = $(`#${p}readme`), add = $(`#${p}add`), code = `[![${alt}](${pic})](${to})`;
-  box.hidden = true; add.setAttribute("aria-expanded", "false"); $(`#${p}code`).textContent = code;
-  add.onclick = () => { const open = box.hidden; box.hidden = !open; add.setAttribute("aria-expanded", open); if (open) $(`#${p}sample`).src = pic; };
-  $(`#${p}take`).onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($(`#${p}code`)); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
+/** The card for a README, behind its button. `p` is the prefix of the ids: nothing on a map, "p" on a project's page, which has a one-line badge too. */
+export function readme(p, pic, alt, to, line) { const box = $(`#${p}readme`), add = $(`#${p}add`), code = src => `[![${alt}](${src})](${to})`;
+  box.hidden = true; add.setAttribute("aria-expanded", "false"); if (line) offer(`#${p}linecode`, `#${p}linetake`, code(line)); offer(`#${p}code`, `#${p}take`, code(pic));
+  add.onclick = () => { const open = box.hidden; box.hidden = !open; add.setAttribute("aria-expanded", open); if (open) { $(`#${p}sample`).src = pic; if (line) $(`#${p}line`).src = line; } };
+}
+/** Markdown to copy, and its button. */
+function offer(where, button, code) { $(where).textContent = code;
+  $(button).onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($(where)); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
 }
 /** A list that starts short, with a button for the rest. */
 function fill(list, more, rows, first = 5) { $(list).replaceChildren(...rows.slice(0, first)); const b = $(more), rest = rows.length - first; b.hidden = rest <= 0; b.textContent = `Show ${rest} more`; b.onclick = () => { $(list).append(...rows.slice(first)); b.hidden = true; rows[first].querySelector("a")?.focus(); }; }

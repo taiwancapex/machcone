@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { collect, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
 import { visitor, network } from "./visitor.js";
-import { card, projectCard } from "./card.js";
+import { card, projectCard, badge } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
 import { opened } from "./count.js";
 import { measured, headline, facts, top, label, projectTitle, projectFacts } from "../public/words.js";
@@ -274,12 +274,12 @@ export class Desk extends DurableObject {
 const brief = d => ({ login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: label(top(p)), system: top(p).system, total: top(p).total })) });
 const parse = t => { try { return JSON.parse(t); } catch { return null; } };
 
-/** /card/<login>.svg and /card/<owner>/<project>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */
-async function cardReply(url, login, ip, env, ctx) {
-  const theme = ["dark", "light"].includes(url.searchParams.get("theme")) ? url.searchParams.get("theme") : "auto", key = `${url.origin}/card/${login.toLowerCase()}.svg?theme=${theme}`;
+/** /card/<login>.svg, /card/<owner>/<project>.svg and, as one line, /badge/<owner>/<project>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */
+async function cardReply(url, login, ip, env, ctx, line = false) {
+  const theme = ["dark", "light"].includes(url.searchParams.get("theme")) ? url.searchParams.get("theme") : "auto", key = `${url.origin}/${line ? "badge" : "card"}/${login.toLowerCase()}.svg?theme=${line ? "" : theme}`;
   const kept = await caches.default.match(key); if (kept) return kept;
   if (!(await env.CARD_LIMITER.limit({ key: ip })).success) return new Response("Too many requests", { status: 429 });
-  const desk = env.DESK.getByName("desk"), drawn = login.includes("/") ? projectCard(await desk.projectBrief(login), theme) : card(parse(await desk.brief(login, true)), theme);
+  const desk = env.DESK.getByName("desk"), drawn = line ? badge(await desk.projectBrief(login)) : login.includes("/") ? projectCard(await desk.projectBrief(login), theme) : card(parse(await desk.brief(login, true)), theme);
   const r = new Response(drawn, { headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=3600", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
   ctx.waitUntil(caches.default.put(key, r.clone())); return r;
 }
@@ -315,8 +315,8 @@ export default {
         if (!validLogin(u)) return Response.redirect(url.origin + "/", 302);
         if (kind === "u") seen("map"); else if (/\.png$/.test(name)) return await pictureReply(url, u, ip, env, ctx);
         return kind === "card" ? await cardReply(url, u, ip, env, ctx) : await pageReply(url, u, ip, env); }
-      const [, carded] = url.pathname.match(/^\/card\/([^/]+\/[^/]+)\.svg$/) || [];
-      if (carded && ["GET", "HEAD"].includes(req.method)) return validRepo(carded) ? await cardReply(url, carded, ip, env, ctx) : Response.redirect(url.origin + "/", 302);
+      const [, look, carded] = url.pathname.match(/^\/(card|badge)\/([^/]+\/[^/]+)\.svg$/) || [];
+      if (carded && ["GET", "HEAD"].includes(req.method)) return validRepo(carded) ? await cardReply(url, carded, ip, env, ctx, look === "badge") : Response.redirect(url.origin + "/", 302);
       const [, repo] = url.pathname.match(/^\/r\/([^/]+\/[^/]+?)\/?$/) || [];
       if (repo && ["GET", "HEAD"].includes(req.method)) { if (!validRepo(repo)) return Response.redirect(url.origin + "/", 302); seen("project"); return await pageReply(url, repo, ip, env); }
       // An address on GitHub with this site's name in place of github.com, or in front of it.

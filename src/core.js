@@ -22,7 +22,7 @@ export function pathFrom(path) {
   if (!t) return full ? "/" : null;
   let [own, part, page] = t.replace(/^@/, "").split("/"); const who = part && /^(orgs|users|sponsors)$/i.test(own);
   if (who) return validLogin(part) ? `/u/${part}` : null;
-  if (!validLogin(own) || NOBODY.has(own.toLowerCase()) || ["u", "r", "card", "brand", "cdn-cgi"].includes(own.toLowerCase()) || (page && !WITHIN.has(page.toLowerCase()))) return null;
+  if (!validLogin(own) || NOBODY.has(own.toLowerCase()) || ["u", "r", "card", "badge", "brand", "cdn-cgi"].includes(own.toLowerCase()) || (page && !WITHIN.has(page.toLowerCase()))) return null;
   part = /^\/(?:https?:\/+)?gist\./i.test(path) ? "" : part?.replace(/\.git$/i, "");
   return part && validRepo(`${own}/${part}`) ? `/r/${own}/${part}` : `/u/${own}`;
 }
