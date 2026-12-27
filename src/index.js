@@ -1,6 +1,6 @@
 // The API of Machcone. Pages are static assets; only the front page, /u/ and /r/ pass through this file.
 import { DurableObject } from "cloudflare:workers";
-import { collect, mergedWork, validLogin, validRepo } from "./core.js";
+import { collect, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard } from "./card.js";
@@ -319,9 +319,9 @@ export default {
       if (carded && ["GET", "HEAD"].includes(req.method)) return validRepo(carded) ? await cardReply(url, carded, ip, env, ctx) : Response.redirect(url.origin + "/", 302);
       const [, repo] = url.pathname.match(/^\/r\/([^/]+\/[^/]+?)\/?$/) || [];
       if (repo && ["GET", "HEAD"].includes(req.method)) { if (!validRepo(repo)) return Response.redirect(url.origin + "/", 302); seen("project"); return await pageReply(url, repo, ip, env); }
-      // github.com/<name> or github.com/<owner>/<project> with this site's name in its place.
-      const [, own, part] = url.pathname.match(/^\/@?([^/]+)(?:\/([^/]*))?\/?$/) || [];
-      if (own && validLogin(own) && !["api", "u", "r", "card", "brand", "cdn-cgi"].includes(own.toLowerCase()) && ["GET", "HEAD"].includes(req.method)) return Response.redirect(url.origin + (part && validRepo(`${own}/${part}`) ? `/r/${own}/${part}` : `/u/${own}`), 302);
+      // An address on GitHub with this site's name in place of github.com, or in front of it.
+      const to = ["GET", "HEAD"].includes(req.method) && pathFrom(url.pathname);
+      if (to) { if (opened(req, "")) ctx.waitUntil(desk.count("address").catch(() => {})); return Response.redirect(url.origin + to, 302); }
       if (!(await env.API_LIMITER.limit({ key: ip })).success) return reply(says(429, "Too many requests. Wait a minute."));
       if (url.pathname === "/api/days" && req.method === "GET") return reply({ code: 200, body: JSON.stringify(await desk.days()) });
       if (url.pathname === "/api/map" && req.method === "GET") {

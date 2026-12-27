@@ -13,6 +13,19 @@ export const LIMITS = { prs: 1000, projects: 40, own: 10, packages: 25, openings
 const DEPS = "https://api.deps.dev/v3alpha";
 
 export const validLogin = s => /^[a-z\d](?:[a-z\d-]{0,38})$/i.test(s) && !s.endsWith("-");
+// First parts of addresses on GitHub that are pages of GitHub itself, and parts of a project's address that come after its name.
+const NOBODY = new Set("about api apps codespaces collections contact customer-stories enterprise events explore features issues join login logout marketplace new notifications pricing pulls search security sessions settings signup site stars topics trending orgs users sponsors".split(" "));
+const WITHIN = new Set("actions activity blame blob branches commit commits community compare contributors dependabot deployments discussions edit find forks graphs issues labels milestone milestones network packages projects pull pulls pulse raw releases security settings stargazers tags tree watchers wiki".split(" "));
+/** Where the path of a GitHub address leads here, with or without "https://github.com/" in front. Null if it names nobody. */
+export function pathFrom(path) {
+  const t = path.replace(/^\/(?:https?:\/+)?(?:(?:www\.|gist\.)?github\.com(?:\/|$))?/i, "").replace(/\/$/, ""), full = t !== path.slice(1).replace(/\/$/, "");
+  if (!t) return full ? "/" : null;
+  let [own, part, page] = t.replace(/^@/, "").split("/"); const who = part && /^(orgs|users|sponsors)$/i.test(own);
+  if (who) return validLogin(part) ? `/u/${part}` : null;
+  if (!validLogin(own) || NOBODY.has(own.toLowerCase()) || ["u", "r", "card", "brand", "cdn-cgi"].includes(own.toLowerCase()) || (page && !WITHIN.has(page.toLowerCase()))) return null;
+  part = /^\/(?:https?:\/+)?gist\./i.test(path) ? "" : part?.replace(/\.git$/i, "");
+  return part && validRepo(`${own}/${part}`) ? `/r/${own}/${part}` : `/u/${own}`;
+}
 export const validRepo = s => { const [o, n, more] = s.split("/"); return more === undefined && validLogin(o) && /^[\w.-]{1,100}$/.test(n || "") && !/^\.\.?$/.test(n); };
 
 export async function pool(items, size, fn) {

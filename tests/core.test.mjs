@@ -5,7 +5,7 @@ import { PROBLEMS, problemsFor } from "../public/problems.js";
 import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard } from "../src/card.js";
 import { mavenNames, groupsOf, groupFits, pomOf } from "../src/maven.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
-import { validLogin, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
+import { validLogin, pathFrom, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
 test("logins cannot inject search terms", () => { for (const s of ["a b", "x:y", "", "-a", "a-", 'a"b']) assert.equal(validLogin(s), false, s); assert.ok(validLogin("taiwancapex")); });
 test("manifest names", () => {
   assert.deepEqual(manifestNames({ npm: '{"name":"chalk"}' }, "chalk"), [{ system: "NPM", name: "chalk" }]);
@@ -110,6 +110,9 @@ test("a typed or pasted project leads to its page, everything else to an account
   for (const [text, to] of [["chalk/chalk", "chalk/chalk"], ["https://github.com/simonw/datasette?tab=readme", "simonw/datasette"], ["github.com/a/b/pull/3#x", "a/b"], ["git@github.com:a/b.git", "a/b"], ["https://github.com/a/b.git", "a/b"], ["https://machcone.taiwancapex.com/r/a/b.js", "a/b.js"], ["https://machcone.taiwancapex.com/u/simonw", "simonw"], ["https://machcone.taiwancapex.com/a/b", "a/b"],
     ["simonw", "simonw"], ["@simonw", "simonw"], ["https://github.com/simonw/", "simonw"], ["https://github.com/simonw?tab=repositories", "simonw"], ["https://gist.github.com/simonw/abc", "simonw"], ["a/..", "a"], ["https://example.com/simonw", null], ["https://example.com/a/b", null], ["", null], ["a b/c", null]]) assert.equal(targetFrom(text), to, text);
   for (const s of ["a", "a/", "a/..", "a/b/c", "-a/b", 'a/b"', "a/b c"]) assert.equal(validRepo(s), false, s); assert.ok(validRepo("a/.github")); });
+test("the path of a GitHub address leads to its account or project", () => {
+  for (const [path, to] of [["/a", "/u/a"], ["/@a/", "/u/a"], ["/a/b", "/r/a/b"], ["/a/b.git", "/r/a/b"], ["/a/b/tree/main/src/x.js", "/r/a/b"], ["/a/b/pull/3", "/r/a/b"], ["/orgs/a/repositories", "/u/a"], ["/sponsors/a", "/u/a"], ["/https://github.com/a/b", "/r/a/b"], ["/https:/github.com/a", "/u/a"], ["/github.com/a/b/issues/2", "/r/a/b"], ["/https://gist.github.com/a/0123abc", "/u/a"], ["/github.com", "/"],
+    ["/", null], ["/a/b/c", null], ["/topics/rust", null], ["/settings", null], ["/orgs", null], ["/u", null], ["/r/a", null], ["/api/none", null], ["/https://example.com/a", null], ["/github.com.evil.example/a", null], ["/a.php", null], ["/wp-admin/x/y.php", null]]) assert.equal(pathFrom(path), to, path); });
 test("a project's people come by latest merge, without bots, deleted accounts and those who opted out", () => {
   const pr = (id, at, kind = "User") => ({ title: "t" + at, url: "u", at: `2026-01-0${at}T00:00:00Z`, author: id && { kind, id, login: "p" + id, avatar: "" } });
   const d = peopleIn([pr(1, 1), pr(1, 3), pr(2, 4), pr(3, 5), pr(9, 6, "Bot"), pr(null, 7), pr(1, 2)], id => id !== 3); assert.deepEqual(d.people.map(p => [p.login, p.prs, p.last, p.title]), [["p2", 1, "2026-01-04", "t4"], ["p1", 3, "2026-01-03", "t3"]]);
