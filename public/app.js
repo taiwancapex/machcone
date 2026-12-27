@@ -1,5 +1,6 @@
 import { graph } from "./graph.js";
 import { project } from "./project.js";
+import { ANY, problemsFor } from "./problems.js";
 import { n, s, top, down, measured, headline, facts, unitFor, targetFrom } from "./words.js";
 const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
 export const ECO = { NPM: "npm", PYPI: "PyPI", CARGO: "crates.io" };
@@ -21,15 +22,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms)), get = async (q, o) => { 
 async function load(u, after = 0) {
   const st = after && !u.includes("/") ? $("#news") : $("#status"), say = t => { if (st.textContent !== t) st.textContent = t; }; $("#intro").hidden = true; st.hidden = false; if (!after) $("#map").hidden = $("#project").hidden = true; say(`Reading ${u}`);
   const key = u.includes("/") ? "r" : "u", q = `/api/map?${key}=${encodeURIComponent(u)}&after=${after}`; let misses = 0, asked = false;
-  const stop = t => { say(t); if (!after) { $("#ready").hidden = false; if (!$("#ready .tries")) $("#ready").append($(".tries").cloneNode(true)); $("#ready button")?.remove(); } };
+  const stop = t => { say(t); $("#meanwhile").hidden = true; if (!after) { $("#ready").hidden = false; if (!$("#ready .tries")) $("#ready").append($(".tries").cloneNode(true)); $("#ready button")?.remove(); } };
   for (;;) {
     let code, d = null; try { [code, d] = await get(q);
       if (code === 404 && d.missing && !asked) { [code, d] = await get("/api/map", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [key]: u }) }); if (code !== 202 && code !== 200) return stop(d.error); asked = true; if (code === 200) continue; }
       misses = 0;
     } catch { code = 0; if (++misses > 5) return say("The connection was lost. Reload the page to go on; your place in the queue is kept."); }
-    if (code === 200) { st.textContent = ""; $("#status").hidden = true; if (key === "r") project(d, at => load(u, at)); else show(d); return; }
+    if (code === 200) { st.textContent = ""; $("#status").hidden = $("#meanwhile").hidden = true; if (key === "r") project(d, at => load(u, at)); else show(d); return; }
     if (code === 429) { await wait(15000); continue; } // many people behind one address
     if (code && code !== 202) return stop(d.error);
+    if (code && !after) $("#meanwhile").hidden = false; // only once it is known that this takes a while
     if (code) say(d.resting ? "GitHub's hourly limit is used up. This map goes on by itself; you can close the page and come back." : d.ahead ? `${s(d.ahead, "map")} ahead of this one. You can close the page and come back.` : `${d.say}. ${key === "r" ? "A new page takes up to a few minutes." : "A new map takes a few minutes."}`);
     await wait(1000 * (d?.wait || 5));
   }
@@ -71,6 +73,7 @@ function show(d) {
   $("#add").onclick = () => { const open = $("#readme").hidden; $("#readme").hidden = !open; $("#add").setAttribute("aria-expanded", open); if (open) $("#sample").src = pic; };
   $("#take").onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; } catch { getSelection().selectAllChildren($("#code")); b.textContent = "Selected: copy it now"; } setTimeout(() => b.textContent = "Copy Markdown", 2500); };
   openings(d);
+  $("#tries").replaceChildren(...problemsFor(d).map(p => el("li", {}, el("span", {}, p.language || "Quick to try"), problem(p))));
   $("#notes").replaceChildren(...[
     "Downstream means packages that depend on the project, directly or through other packages, as resolved by deps.dev. It describes the project, not the size of one person's share in it.",
     "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
@@ -111,6 +114,8 @@ function rivers(d, shown, unit) {
   if (shown.length > first) { more.hidden = false; more.textContent = `Show ${shown.length - first} more projects`; more.onclick = () => { $("#rows").append(...shown.slice(first).map(row)); more.hidden = true; }; }
 }
 
+/** A problem at Nullcline. It opens beside the map, and only this site's name goes along, never whose map it was. */
+const problem = p => el("div", {}, el("a", { href: p.url, target: "_blank", rel: "noopener", referrerPolicy: "origin" }, p.title), el("small", {}, p.text));
 export const why = o => [o.kind === "asked" ? "The project asks for help with this" : "Reported bug", o.reactions ? s(o.reactions, "reaction") : "", `${s(o.yours, "pull request")} merged here before, last in ${o.last.slice(0, 4)}`, `open since ${o.created.slice(0, 4)}`].filter(Boolean).join(", ");
 function openings(d) {
   $("#known").hidden = !d.merged; $("#wanted").hidden = !d.wanted; $("#next").hidden = !d.merged && !d.wanted;
@@ -125,5 +130,6 @@ function wanted(w) {
   $("#quiet").hidden = !w.quiet.length; $("#quiet").replaceChildren("No free call for help from the last two years was found in ", ...w.quiet.flatMap((r, i) => [i ? ", " : "", el("a", { href: `https://github.com/${r}/issues`, rel: "noopener nofollow" }, r)]), ".");
 }
 
+$("#meanwhile").append(problem(ANY));
 // Last, because load() uses everything above.
 if (login || repo) { document.head.append(el("meta", { name: "robots", content: "noindex" })); load(login || repo); }

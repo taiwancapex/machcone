@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test"; import assert from "node:assert/strict";
 import { card } from "../src/card.js"; import { peopleIn } from "../src/project.js"; import { unitFor, loginFrom, targetFrom, projectTitle } from "../public/words.js";
+import { PROBLEMS, problemsFor } from "../public/problems.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
 import { validLogin, validRepo, manifestNames, versionsToMeasure, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
 test("logins cannot inject search terms", () => { for (const s of ["a b", "x:y", "", "-a", "a-", 'a"b']) assert.equal(validLogin(s), false, s); assert.ok(validLogin("taiwancapex")); });
@@ -92,6 +93,14 @@ test("an account without merged work gets issues from the packages it uses", asy
   assert.equal((await collect("me", { ...net, cut: true })).wanted, null); asked.length = 0;
   const { wanted } = await collect("me", net); assert.deepEqual(asked.sort(), ["new/home", "o/calm", "o/lib"]); assert.deepEqual(wanted.quiet, ["o/calm"]); assert.equal(wanted.packages, 5);
   assert.deepEqual(wanted.openings.map(o => o.repo + o.number), ["o/lib3", "new/home3", "o/lib4", "new/home4"]); assert.equal(wanted.openings[2].first, true); assert.deepEqual(wanted.openings[0].by, ["me/app"]); });
+test("a map suggests one problem per registry, the most common first, and always one", () => {
+  const p = (system, prs, own = false) => ({ own, prs, packages: system ? [{ system }] : [] }), of = d => problemsFor(d).map(x => x.system);
+  assert.deepEqual(of({ projects: [p("NPM", 1), p("CARGO", 5), p("NPM", 2), p(null, 90)] }), ["CARGO", "NPM"]);
+  assert.deepEqual(of({ projects: [p("PYPI", 0, true)] }), ["PYPI"]);
+  assert.deepEqual(of({ projects: [], wanted: { openings: [{ system: "CARGO" }, {}] } }), ["CARGO"]);
+  assert.deepEqual(of({ projects: [], wanted: null }), [null]);
+  for (const x of Object.values(PROBLEMS)) assert.match(x.url, /^https:\/\/nullcline\.taiwancapex\.com\/[a-z]+#[a-z]+$/);
+});
 test("a pasted address gives its username", () => {
   for (const [text, name] of [["simonw", "simonw"], [" @simonw ", "simonw"], ["https://github.com/simonw", "simonw"], ["github.com/simonw/datasette?tab=readme", "simonw"], ["https://www.github.com/simonw/", "simonw"], ["simonw/datasette", "simonw"], ["https://machcone.taiwancapex.com/u/simonw", "simonw"], ["https://gist.github.com/simonw/abc", "simonw"],
     ["https://example.com/simonw", null], ["", null], ["a b", null], ["https://github.com/", null], ["javascript:alert(1)", null]]) assert.equal(loginFrom(text), name, text); });

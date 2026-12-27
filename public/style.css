@@ -33,7 +33,7 @@ ol{list-style:none;margin:0;padding:0}
 #graph{position:relative;height:clamp(420px,calc(100svh - 350px),760px);background:var(--land);border:1px solid var(--line)}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}.zoom button{background:var(--land);min-width:40px}
 #card{position:absolute;left:12px;top:12px;width:min(320px,calc(100% - 24px));max-height:calc(100% - 80px);overflow:auto;background:var(--water);border:1px solid var(--soft);padding:14px 16px}#card p{margin:4px 0}#card ul{padding-left:18px;margin:6px 0}
-#rivers,#next,#method{padding-top:56px}#next>p,#rivers>p{max-width:42em;margin-top:0;color:var(--soft)}
+#rivers,#next,#try,#method{padding-top:56px}#try>p,#next>p,#rivers>p{max-width:42em;margin-top:0;color:var(--soft)}
 .issues li{display:grid;grid-template-columns:210px minmax(0,1fr);border-top:1px solid var(--line);padding:12px 0}.issues a{font-weight:600}.issues small{display:block;font-size:15px;color:var(--soft)}
 #method{padding-bottom:80px}#method ul{max-width:44em;padding-left:20px}#method li{margin:6px 0}
 #tip{position:fixed;z-index:5;pointer-events:none;background:var(--ink);color:var(--water);padding:6px 10px;border-radius:3px;font-size:15px;max-width:300px}
@@ -72,3 +72,4 @@ figure .d{stroke-width:3.4;stroke-linecap:round}figure .NPM{stroke:var(--NPM)}fi
 .repo a,.issues a,footer a,.all{padding-block:2px}.lost{padding-block:9vh}.lost p{max-width:36em;font-size:20px}
 @media(max-width:1000px){.lead{grid-template-columns:minmax(0,1fr)}figure{max-width:620px}}
 @media(max-width:860px){main{min-height:calc(100svh - 130px)}#intro{padding-top:3vh}.about{grid-template-columns:minmax(0,1fr);gap:32px}figure{padding:4px 16px 18px}.tries p{gap:6px 8px!important}.tries p span{width:100%;font-size:15px}.tries a{padding:8px 12px}footer{padding-inline:16px}}
+#meanwhile{max-width:42em;margin:32px 0;padding:18px 20px;background:var(--land);border:1px solid var(--line)}#meanwhile h2{font-size:24px}#meanwhile p{margin:0 0 14px;color:var(--soft)}#meanwhile a{font-weight:600}#meanwhile small{display:block;font-size:15px;color:var(--soft)}
