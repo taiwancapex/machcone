@@ -1,4 +1,4 @@
-import { el, showTip, ECO, why } from "./app.js";
+import { el, titled, showTip, ECO, why } from "./app.js";
 import { label } from "./words.js";
 /** The logo's three shapes, as in brand/logo.svg, with their colours on a dark ground. */
 const LOGO = [["M 17.809 75.191 A 41.000 41.000 0 0 1 75.791 17.209 Z","#E4EEF0"],["M 81.238 23.962 A 40.500 40.500 0 0 1 23.962 81.238 L 30.114 75.086 A 31.800 31.800 0 0 0 75.086 30.114 Z","#E4EEF0"],["M 71.550 33.650 A 26.800 26.800 0 0 1 33.650 71.550 L 39.801 65.399 A 18.100 18.100 0 0 0 65.399 39.801 Z","#5B8DEF"]];
@@ -64,8 +64,8 @@ export function graph(d, unit) {
     const p = picked.p || d.projects.find(p => p.repo === picked.o.repo), k = p.packages[0], iss = d.openings.filter(o => o.repo === p.repo);
     card.replaceChildren(el("a", { href: "https://github.com/" + p.repo }, el("b", {}, p.repo)), el("p", {}, p.own ? "Own project" : `${p.prs} merged, ${p.first.slice(0, 4)} to ${p.last.slice(0, 4)}`), el("p", {}, el("a", { href: "/r/" + p.repo }, "All contributors")),
       el("p", {}, k ? `At least ${k.total.toLocaleString("en-US")} packages depend on ${k.name} ${k.version} (${ECO[k.system]}), ${k.direct.toLocaleString("en-US")} of them directly.` : "No package found that can be counted."),
-      ...(p.merges.length ? [el("ul", {}, ...p.merges.slice(-4).reverse().map(m => el("li", {}, el("a", { href: m.url }, m.title))))] : []),
-      ...iss.flatMap(o => [el("p", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title)), el("p", {}, why(o))])); ask(); };
+      ...(p.merges.length ? [el("ul", {}, ...p.merges.slice(-4).reverse().map(m => el("li", {}, el("a", { href: m.url }, ...titled(m.title)))))] : []),
+      ...iss.flatMap(o => [el("p", {}, el("a", { href: o.url, rel: "noopener nofollow" }, ...titled(o.title))), el("p", {}, why(o))])); ask(); };
   let from = null; const fingers = new Map();
   cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); grab = fingers.size === 1 ? hit(e) : null; from = [e.clientX, e.clientY]; moved = fingers.size > 1; };
   cv.onpointermove = e => {

@@ -5,6 +5,8 @@ import { n, s, top, down, measured, headline, facts, unitFor, targetFrom } from 
 const $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
 export const ECO = { NPM: "npm", PYPI: "PyPI", CARGO: "crates.io", MAVEN: "Maven" };
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+/** A title from GitHub: what stands between backticks becomes code, all of it as text. */
+export const titled = text => String(text ?? "").split(/`([^`]+)`/).map((t, i) => i % 2 ? el("code", {}, t) : t);
 export const svg = (tag, at, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); e.append(...kids); return e; };
 const tip = el("div", { id: "tip", hidden: true }); document.body.append(tip);
 export function showTip(text, x, y) { tip.hidden = !text; if (!text) return; tip.textContent = text;
@@ -137,18 +139,18 @@ const problem = p => el("div", {}, el("a", { href: p.url, target: "_blank", rel:
 export const why = o => [o.kind === "asked" ? "The project asks for help with this" : "Reported bug", o.reactions ? s(o.reactions, "reaction") : "", `${s(o.yours, "pull request")} merged here before, last in ${o.last.slice(0, 4)}`, `open since ${o.created.slice(0, 4)}`].filter(Boolean).join(", ");
 const WHY = { changes: "Changes were requested", conflict: "Conflicts with the base branch", checks: "A check failed", approved: "Approved, not merged yet" };
 function openings(d) {
-  const w = d.waiting, day = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }), item = (o, text) => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, text)));
+  const w = d.waiting, day = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }), item = (o, text) => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, ...titled(o.title)), el("small", {}, text)));
   const turn = w ? [...w.yours.map(o => item(o, `Own pull request. ${o.why.map((k, i) => i ? WHY[k][0].toLowerCase() + WHY[k].slice(1) : WHY[k]).join(", ")}. Last active ${day(o.updated)}`)), ...w.reviews.map(o => item(o, `A review was asked for. Last active ${day(o.updated)}`)), ...w.answers.map(o => item(o, `Pull request to an own project, no review yet. Opened ${day(o.created)}`))] : [];
   $("#waiting").hidden = !turn.length; fill("#turn", "#moreturn", turn, 6);
   $("#known").hidden = !d.merged; $("#wanted").hidden = !d.wanted; $("#pick").hidden = !d.merged && !d.wanted; $("#next").hidden = $("#pick").hidden && !turn.length;
-  fill("#open", "#moreopen", (d.openings.length ? d.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, why(o))))) : [el("li", {}, "No open issue in these projects matches right now.")]));
+  fill("#open", "#moreopen", (d.openings.length ? d.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, ...titled(o.title)), el("small", {}, why(o))))) : [el("li", {}, "No open issue in these projects matches right now.")]));
   if (d.wanted) wanted(d.wanted);
 }
 function wanted(w) {
   $("#from").textContent = !w.packages ? "No package.json, pyproject.toml, requirements.txt, Cargo.toml, pom.xml or Gradle file in the top folder of its public repositories names a package, so there is nothing to look up."
     : `${w.named > w.packages ? `${n(w.packages)} of ` : ""}${s(w.named, "package")} named in the top folder of ${s(w.repos, "public repository", "public repositories")} ${w.named === 1 ? "was" : "were"} checked for issues that ask for help.${w.lost ? ` For ${n(w.lost)} of them the registry names no GitHub repository.` : ""}`;
   const about = o => [o.first ? "Marked as a good first issue" : "The project asks for help with this", `${o.package} is used by ${o.by.map(r => r.split("/")[1]).join(", ")}`, `last active ${new Date(o.updated).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`].join(", ");
-  fill("#asks", "#moreasks", w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, o.title), el("small", {}, about(o))))));
+  fill("#asks", "#moreasks", w.openings.map(o => el("li", {}, el("span", {}, o.repo), el("div", {}, el("a", { href: o.url, rel: "noopener nofollow" }, ...titled(o.title)), el("small", {}, about(o))))));
   $("#quiet").hidden = !w.quiet.length; $("#quiet").replaceChildren("No free call for help from the last two years was found in ", ...w.quiet.flatMap((r, i) => [i ? ", " : "", el("a", { href: `https://github.com/${r}/issues`, rel: "noopener nofollow" }, r)]), ".");
 }
 

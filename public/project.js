@@ -1,5 +1,5 @@
 import { n, s, projectTitle, projectFacts, unitFor } from "./words.js";
-import { el, svg, showTip, ECO, readme } from "./app.js";
+import { el, titled, svg, showTip, ECO, readme } from "./app.js";
 const $ = s => document.querySelector(s), month = t => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The page of a project: who had work merged there, latest first, and the packages that depend on it. */
@@ -22,7 +22,7 @@ export function project(d, again) {
     t.onpointermove = e => { const b = t.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * 1000, m = p.days.reduce((m, q) => Math.abs(x(q) - px) < Math.abs(x(m) - px) ? q : m), c = p.days.filter(q => q === m).length; showTip(Math.abs(x(m) - px) < 14 ? `${m}: ${s(c, "pull request")} merged` : "", e.clientX, e.clientY); };
     t.onpointerleave = () => showTip("");
     return el("li", {}, el("a", { className: "face", href: "/u/" + p.login }, el("img", { src: p.avatar, alt: "", width: 36, height: 36, loading: "lazy" }), el("span", {}, el("b", {}, p.login), el("small", {}, `${n(p.prs)} merged, last ${month(p.last)}`))), t,
-      el("a", { className: "latest", href: p.url, rel: "noopener nofollow" }, p.title));
+      el("a", { className: "latest", href: p.url, rel: "noopener nofollow" }, ...titled(p.title)));
   };
   const first = 40, more = $("#pmore"); $("#people").replaceChildren(...d.people.slice(0, first).map(row)); more.hidden = d.people.length <= first; $("#who").hidden = !d.people.length;
   more.textContent = `Show ${n(d.people.length - first)} more people`; more.onclick = () => { $("#people").append(...d.people.slice(first).map(row)); more.hidden = true; };
