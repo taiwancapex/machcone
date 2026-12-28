@@ -82,3 +82,5 @@ header nav{display:flex;gap:20px;margin-left:auto}header nav a{padding-block:6px
 /* Code in a title from GitHub. On touch screens a single link is at least 28 pixels high. */
 main:not(.text) a code{font-size:.93em}
 @media(pointer:coarse){.latest{padding-block:5px}#mine,footer a,.text a.btn{display:inline-block;padding-block:5px}}
+/* On a phone the years stand once above the list, over the full width of the lines. */
+@media(max-width:860px){.axis,#project .axis{display:block}.axis>:not(svg){display:none}.axis svg{display:block;margin-top:8px}}
