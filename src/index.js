@@ -2,7 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { collect, recount, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
-import { SOURCE, LICENCE, LICENCE_URL, BATCH, AGENT as COUNTS_AGENT, idOf, purlOf, countsIn } from "./counts.js";
+import { SOURCE, LICENCE, LICENCE_URL, BATCH, AGENT as COUNTS_AGENT, idOf, purlOf, packagesIn } from "./counts.js";
 import { TABLES, INDEX, RECORD, note, due, nextDue, putOff, erase, recordOf, csv } from "./record.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
@@ -15,11 +15,11 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const RULES = {
   calls: 40,            // outside requests per alarm; Workers Free allows 50 per invocation
   together: 3,          // maps made side by side; they share the calls of one alarm, and most of a map is waiting for GitHub
-  perJob: 800,          // package questions per map; what is left after that is not counted, and the map says so
+  perJob: 800,          // questions per map that it can do without; what is left after that is not counted, and the map says so
   recount: 5 * MIN, recountCalls: 20, // the weekly count of the record: one small step in this time, and only while nobody waits for a map
   counts: 240, recountCounts: 120, // questions to ecosyste.ms in an hour, which allows 300 to an address; the record leaves the rest to visitors
   countGap: 1000,      // ms between two of them, which never run side by side: its maintainer asked for no bursts
-  recountPackages: 8,   // packages in one step of the weekly count
+  recountPackages: BATCH, // packages in one step of the weekly count: as many as one question holds
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
@@ -282,8 +282,8 @@ export class Desk extends DurableObject {
         if (r.status === 429 || r.status >= 500) { await r.body?.cancel(); throw new Error(`deps.dev answered ${r.status}`); }
         let v = null; if (r.ok) try { v = pick(await readJson(r)) ?? null; } catch (e) { if (!(e instanceof TooLarge)) throw e; } else await r.body?.cancel();
         this.sql.exec("INSERT OR REPLACE INTO deps VALUES(?,?,?)", url, Date.now(), JSON.stringify(v)); self.saved++; return v; }); };
-    // Counts are kept by package for everybody. This is asked even past perJob: without it the map would show nothing.
-    self.counts = async (packages, fresh = false) => { const known = new Map(), key = k => "count " + idOf(k);
+    // What is known about a package is kept for everybody. This is asked even past perJob: without it the map would show nothing.
+    self.packages = async (packages, fresh = false) => { const known = new Map(), key = k => "package " + idOf(k);
       if (!fresh) for (const k of packages) { const old = this.one("SELECT value FROM deps WHERE url=? AND at>?", key(k), Date.now() - RULES.deps); if (old) known.set(key(k), JSON.parse(old.value)); }
       const ask = [...new Map(packages.filter(k => !known.has(key(k))).map(k => [key(k), k])).values()];
       for (let i = 0; i < ask.length; i += BATCH) { const part = ask.slice(i, i + BATCH); spend(); const found = await this.countOf(part, fresh ? RULES.recountCounts : RULES.counts);
@@ -305,7 +305,7 @@ export class Desk extends DurableObject {
       headers: { "content-type": "application/json", accept: "application/json", "user-agent": COUNTS_AGENT } });
     if (r.status === 429) { await r.body?.cancel(); const s = +r.headers.get("retry-after"), until = now + Math.min(HOUR, Math.max(3 * MIN, s > 0 ? s * 1000 : 10 * MIN)); this.meta("counts-rest", until); throw new Wait(until); }
     if (!r.ok) { await r.body?.cancel(); throw new Error(`ecosyste.ms answered ${r.status}`); }
-    return countsIn(await readJson(r));
+    return packagesIn(await readJson(r));
   }
 
   async github(query, variables) {

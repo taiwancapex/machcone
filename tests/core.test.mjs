@@ -4,9 +4,9 @@ import { card } from "../src/card.js"; import { peopleIn } from "../src/project.
 import { PROBLEMS, problemsFor } from "../public/problems.js";
 import { waiting, declared, placesOf } from "../src/now.js"; import { projectCard, badge } from "../src/card.js";
 import { mavenNames, groupsOf, groupFits, pomOf } from "../src/maven.js";
-import { purlOf, countsIn, idOf } from "../src/counts.js";
+import { purlOf, packagesIn, repoOf, idOf } from "../src/counts.js";
 import { usedPackages, mostUsed } from "../src/uses.js";
-import { validLogin, pathFrom, validRepo, manifestNames, versionToRead, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
+import { validLogin, pathFrom, validRepo, manifestNames, pickOpenings, groupByRepo, choose, collect, packagesOf } from "../src/core.js";
 test("logins cannot inject search terms", () => { for (const s of ["a b", "x:y", "", "-a", "a-", 'a"b']) assert.equal(validLogin(s), false, s); assert.ok(validLogin("taiwancapex")); });
 test("manifest names", () => {
   assert.deepEqual(manifestNames({ npm: '{"name":"chalk"}' }, "chalk"), [{ system: "NPM", name: "chalk" }]);
@@ -17,14 +17,13 @@ test("manifest names", () => {
   assert.deepEqual(manifestNames({ npm: '{"name":"@babel/core"}' }, "x"), [{ system: "NPM", name: "@babel/core" }]);
   assert.deepEqual(manifestNames({ setup: "setup(name=NAME)" }, "tool"), [{ system: "PYPI", name: "tool" }]);
 });
-test("the default version is read, else the latest", () => {
-  const v = (version, publishedAt, isDefault) => ({ versionKey: { version }, publishedAt, isDefault });
-  assert.equal(versionToRead([v("1.0.0", "2020", true), v("2.0.0", "2026")]), "1.0.0"); assert.equal(versionToRead([v("1.0.0", "2020"), v("2.0.0", "2026"), v("0.1.0")]), "2.0.0"); assert.equal(versionToRead([]), null); });
+test("the project is read from the address on a registry page", () => {
+  for (const [url, repo] of [["https://github.com/chalk/chalk", "chalk/chalk"], ["git+https://github.com/o/a.js.git", "o/a.js"], ["https://github.com/babel/babel/tree/main/packages/babel-core", "babel/babel"], ["https://gitbox.apache.org/repos/asf/commons-lang.git", null], ["https://github.com.evil.example/a/b", null], ["https://github.com/only", null], [null, null]]) assert.equal(repoOf(url), repo, String(url)); });
 test("packages are asked for in their common form, and only the right registry counts", () => {
   assert.deepEqual([["NPM", "@babel/core"], ["NPM", "chalk"], ["PYPI", "Typing_Extensions"], ["CARGO", "serde_json"], ["MAVEN", "com.google.code.gson:gson"]].map(([system, name]) => purlOf({ system, name })),
     ["pkg:npm/%40babel/core", "pkg:npm/chalk", "pkg:pypi/typing-extensions", "pkg:cargo/serde_json", "pkg:maven/com.google.code.gson/gson"]);
-  const row = (registry, name, c) => ({ registry: { name: registry }, name, dependent_packages_count: c }), got = countsIn([row("npmjs.org", "chalk", 5), row("mirror.example", "chalk", 9), row("pypi.org", "typing-extensions", 7), row("crates.io", "x", null), {}]);
-  assert.deepEqual([...got], [["NPM chalk", 5], ["PYPI typing-extensions", 7]]); assert.equal(got.get(idOf({ system: "PYPI", name: "Typing.Extensions" })), 7); assert.throws(() => countsIn({ error: "x" })); });
+  const row = (registry, name, c) => ({ registry: { name: registry }, name, dependent_packages_count: c, repository_url: "https://github.com/o/" + name }), got = packagesIn([row("npmjs.org", "chalk", 5), row("mirror.example", "chalk", 9), row("pypi.org", "typing-extensions", 7), row("crates.io", "x", null), {}]);
+  assert.deepEqual([...got], [["NPM chalk", { total: 5, repo: "o/chalk" }], ["PYPI typing-extensions", { total: 7, repo: "o/typing-extensions" }]]); assert.equal(got.get(idOf({ system: "PYPI", name: "Typing.Extensions" })).total, 7); assert.throws(() => packagesIn({ error: "x" })); });
 test("private repositories never appear", () => {
   const g = groupByRepo([{ mergedAt: "2026-01-01T0", repository: { nameWithOwner: "a/b", isPrivate: true } }]); assert.equal(g.length, 0); });
 test("choose returns each project once, up to the limit", () => {
@@ -37,23 +36,20 @@ test("a package that does not link back is not counted, and one without an answe
   const repo = "o/lib", net = {
     async gql(q, v, pick = d => d) { return pick(await this.raw(q)); },
     async raw(q) {
-      if (q.includes("repository(owner:$o")) return { repository: { nameWithOwner: "else/lib" } };
+      if (q.includes("isArchived isPrivate}")) return { r0: { nameWithOwner: net.now } };
       if (q.includes("user(login")) return { user: { login: "me", repositories: { nodes: [] } }, reviewed: { issueCount: 0 } };
       if (q.includes("issueCount pageInfo")) return { search: { issueCount: 1, pageInfo: {}, nodes: [{ title: "t", url: "u", mergedAt: "2026-01-02T00", repository: { nameWithOwner: repo, stargazerCount: 1 } }] } };
       if (q.includes("HEAD:package.json")) return { r0: { npm: { text: '{"name":"lib"}' }, cargo: { text: '[package]\nname="lib"' } } };
       return { h0: { nodes: [] }, r0: { nodes: [] } };
     },
-    async json(u, pick) { return pick(this.reply(u)); },
-    reply(u) {
-      if (u.includes("/versions/")) return { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: u.includes("NPM") ? "github.com/O/lib" : "github.com/else/lib" } }] };
-      return { versions: [{ versionKey: { version: "2.0.0" }, isDefault: true, publishedAt: "2026" }, { versionKey: { version: "1.0.0" }, publishedAt: "2020" }] };
-    }, asked: [], counts: async l => { net.asked.push(l.map(k => k.name)); return l.map(() => net.answer); }, answer: 50 };
-  const d = await collect("me", net); assert.deepEqual(d.projects[0].packages, [{ system: "NPM", name: "lib", total: 50 }]); assert.deepEqual(net.asked, [["lib"]]); assert.equal(d.source, "ecosyste.ms");
+    answer: 50, packages: async l => l.map(k => net.answer && { total: net.answer, repo: k.system === "NPM" ? "O/lib" : "else/lib" }) };
+  const d = await collect("me", net); assert.deepEqual(d.projects[0].packages, [{ system: "NPM", name: "lib", total: 50 }]); assert.equal(d.source, "ecosyste.ms");
+  net.now = "o/lib"; assert.deepEqual((await collect("me", net)).projects[0].packages.map(k => k.system), ["NPM", "CARGO"], "the registry names the project as it was called before it moved");
   net.answer = null; assert.deepEqual((await collect("me", net)).projects[0].packages, []);
 });
 test("a Cargo workspace is measured by the package in the folder of its name", async () => {
   const net = { async gql(q, v, pick) { assert.match(q, /HEAD:lib\/Cargo\.toml/); return pick({ r0: { cargo: { text: '[workspace]\nmembers=["lib"]' }, crate: { text: '[package]\nname="lib"' } } }); },
-    async json(u, pick) { return pick(u.includes("/versions/") ? { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: "github.com/o/lib" } }] } : { versions: [{ versionKey: { version: "1.0.0" }, isDefault: true, publishedAt: "2026" }] }); }, counts: async l => l.map(() => 70) };
+    packages: async l => l.map(() => ({ total: 70, repo: "o/lib" })) };
   assert.deepEqual((await packagesOf(["o/lib"], net)).get("o/lib").map(p => [p.system, p.name, p.total]), [["CARGO", "lib", 70]]); });
 test("a card cannot carry markup from names", () => { const svg = card({ login: "x", name: "</text><script>\u0000\ud800", merged: 1, repos: 1, top: [{ name: '"><a href="x">', system: "NPM", total: 5 }] }, "light"); assert.doesNotMatch(svg, /<script|<a |\u0000|\ud800/); assert.match(card(null, "dark"), /^<svg/); });
 test("dots stay within their number", () => { assert.equal(unitFor(600), 1); assert.equal(unitFor(601), 2); assert.equal(unitFor(368478), 1000); assert.equal(unitFor(368478, 90), 5000); });
@@ -76,7 +72,7 @@ test("an account without merged work gets issues from the packages it uses", asy
       if (q.includes("issueCount pageInfo")) return { search: { issueCount: 0, pageInfo: {}, nodes: [] } };
       if (q.includes("isArchived isPrivate")) return Object.fromEntries([...q.matchAll(/(r\d+):repository\(owner:"(.*?)",name:"(.*?)"/g)].map(([, k, o, n]) => [k, { nameWithOwner: n === "moved" ? "new/home" : `${o}/${n}`, isArchived: n === "old" }]));
       return Object.fromEntries([...q.matchAll(/(h\d+):search\(.*?repo:(\S+)/g)].map(([, k, r]) => { asked.push(r); return [k, { nodes: r === "o/calm" ? [] : [issue(1, r, { author: { login: "Me" } }), issue(2, r, { labels: { nodes: [{ name: "help wanted" }, { name: "blocked" }] } }), null, issue(9, r, { updatedAt: "2017-05-01T00:00:00Z" }), issue(3, r), issue(4, r, { labels: { nodes: [{ name: "Good First Issue" }] } }), issue(5, r)] }]; })); },
-    async json(u, pick) { const n = u.match(/packages\/([^/]+)/)[1]; return pick(u.includes("/versions/") ? { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: `github.com/${n === "own" ? "me" : "o"}/${n}` } }] } : { versions: [{ versionKey: { version: "1.0.0" }, isDefault: true, publishedAt: "2026" }] }); }, counts: async l => l.map(() => 1) };
+    packages: async l => l.map(({ name }) => ({ total: 1, repo: `${name === "own" ? "me" : "o"}/${name}` })) };
   assert.equal((await collect("me", { ...net, cut: true })).wanted, null); asked.length = 0;
   const { wanted } = await collect("me", net); assert.deepEqual(asked.sort(), ["new/home", "o/calm", "o/lib"]); assert.deepEqual(wanted.quiet, ["o/calm"]); assert.equal(wanted.packages, 5);
   assert.deepEqual(wanted.openings.map(o => o.repo + o.number), ["o/lib3", "new/home3", "o/lib4", "new/home4"]); assert.equal(wanted.openings[2].first, true); assert.deepEqual(wanted.openings[0].by, ["me/app"]); });

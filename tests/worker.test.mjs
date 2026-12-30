@@ -18,7 +18,7 @@ function gql(q, v) {
   if (/first:1,query:\$q/.test(q)) { seen.renew = (seen.renew || 0) + 1; return { search: { issueCount: merged[v.q.match(/author:(\S+)/)[1]] || 1 } }; }
   if (/pageInfo/.test(q)) { const who = v.q.match(/author:(\S+)/)[1], many = who === "busy" ? 60 : merged[who] || 1;
     return { search: { issueCount: many, pageInfo: { hasNextPage: false }, nodes: Array.from({ length: many }, (_, i) => ({ title: `fix ${i}`, url: "https://github.com/x", mergedAt: "2026-01-02T00:00:00Z", additions: 1, deletions: 1, repository: { nameWithOwner: `org/${who}${i}`, stargazerCount: i, isPrivate: false, isArchived: false } })) } }; }
-  const out = {}; for (const m of q.matchAll(/(r\d+):repository\(owner:"[^"]+",name:"([^"]+)"/g)) out[m[1]] = { npm: { text: JSON.stringify({ name: m[2] }) } };
+  const out = {}; for (const m of q.matchAll(/(r\d+):repository\(owner:"[^"]+",name:"([^"]+)"/g)) out[m[1]] = /isArchived isPrivate}/.test(q) ? null : { npm: { text: JSON.stringify({ name: m[2] }) }, props: { text: "x=1" } };
   for (const m of q.matchAll(/([hr]\d+):search/g)) out[m[1]] = { nodes: [] }; return out;
 }
 // The shell is not the server: on Linux and macOS the whole process group has to end, or the port stays taken.
@@ -33,10 +33,8 @@ before(async () => {
       if (nowBroken && query.includes("mine:search")) return end(502, {});
       if (broken.has(variables.l)) return end(502, {}); if (variables.q?.includes("author:heavy ") && query.includes("additions")) { seen.heavy = (seen.heavy || 0) + 1; return end(502, {}); } const data = gql(query, variables); if (refused) { data.search.nodes.push(null); return end(200, { data, errors: [{ type: "FORBIDDEN" }] }); } return end(200, data.user === null ? { data, errors: [{ type: "NOT_FOUND" }] } : { data }); }
     if (q.url === "/api/v1/packages/bulk_lookup") { seen.counts++; seen.agents.add(q.headers["user-agent"]); seen.side = Math.max(seen.side, ++seen.atOnce); await wait(300); seen.atOnce--; if (slow-- > 0) return end(429, {}, { "retry-after": "60" }); const { purls, compact } = JSON.parse(b); if (q.method !== "POST" || !compact || purls.length > 100) return end(400, {});
-      return end(200, purls.filter(p => !p.includes("unknown")).flatMap(p => { const name = decodeURIComponent(p.slice("pkg:npm/".length)); return [{ name, registry: { name: "npmjs.org" }, dependent_packages_count: 40 }, { name, registry: { name: "mirror.example" }, dependent_packages_count: 9 }]; })); }
-    seen.deps++; if (q.url.includes("org%2Fweird") || q.url.includes("weird")) return end(400, {}); const name = q.url.match(/packages\/([^/]+)/)[1];
-    if (q.url.includes("/versions/")) return end(200, { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: `github.com/org/${name}` } }] });
-    end(200, { versions: ["1.0.0", "2.0.0", "3.0.0"].map((version, i) => ({ versionKey: { version }, isDefault: i === 2, publishedAt: `202${i}` })) });
+      return end(200, purls.filter(p => !p.includes("unknown")).flatMap(p => { const name = decodeURIComponent(p.slice("pkg:npm/".length)); return [{ name, registry: { name: "npmjs.org" }, dependent_packages_count: 40, repository_url: `https://github.com/org/${name}` }, { name, registry: { name: "mirror.example" }, dependent_packages_count: 9 }]; })); }
+    seen.deps++; if (q.url.includes("weird")) return end(400, {}); end(200, { versions: [] }); // the Maven packages of a repository
   }); });
   const fp = await free(), wp = await free(); await new Promise(r => fake.listen(fp, "127.0.0.1", r)); dir = mkdtempSync(path.join(os.tmpdir(), "machcone-")); base = `http://127.0.0.1:${wp}`;
   start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", `COUNTS_URL:http://127.0.0.1:${fp}`, "--var", `SITES_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, detached: process.platform !== "win32", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
@@ -63,7 +61,7 @@ test("a map lists what waits and what the account links elsewhere, and does with
   nowBroken = true; await call("/api/map", { u: "hub2" }, { ip: "198.51.100.60" }); const [e, f] = await done("hub2"); nowBroken = false; assert.equal(e, 200); assert.equal(f.waiting, null); assert.equal(f.projects.length, 1); });
 test("work beyond one alarm's calls goes on in the next, without asking twice", async () => {
   const n = seen.deps, k = seen.counts; await call("/api/map", { u: "busy" }, { ip: "198.51.100.2" }); const [c, d] = await done("busy"); assert.equal(c, 200); assert.equal(d.projects.length, 40); assert.ok(d.projects.every(p => p.packages[0]?.total === 40));
-  assert.equal(seen.deps - n, 40 * 2); assert.equal(seen.counts - k, 1); });
+  assert.equal(seen.deps - n, 40); assert.equal(seen.counts - k, 1); });
 test("the queue is served in order and tells the place", async () => {
   let go; hold = new Promise(r => go = r); const ip = "198.51.100.3"; await call("/api/map", { u: "q1" }, { ip }); await call("/api/map", { u: "q2" }, { ip }); const [c, d] = await call("/api/map", { u: "q3" }, { ip });
   assert.equal(c, 202); assert.equal(d.ahead, 2); hold = null; go(); assert.equal((await done("q3"))[0], 200); assert.equal((await look("q1"))[0], 200); });
@@ -165,7 +163,7 @@ test("opting out takes a person off every project page and deletes the pages of 
 test("a stranger cannot use the gist of an earlier opt-out", async () => { gists.alice = [[5, "machcone-remove.txt"]];
   assert.equal((await call("/api/opt-out", { u: "alice", action: "remove" }, { ip: "198.51.100.71" }))[0], 409); assert.equal((await look("alice"))[0], 200); });
 test("an organisation that shuts tokens out, or a package that deps.dev refuses, does not stop the map", async () => {
-  for (const u of ["closed", "weird"]) { await call("/api/map", { u }, { ip: "198.51.100.72" }); const [c, d] = await done(u); assert.equal(c, 200); assert.equal(d.projects.length, 1); assert.equal(d.projects[0].packages.length, u === "weird" ? 0 : 1); } });
+  for (const u of ["closed", "weird"]) { await call("/api/map", { u }, { ip: "198.51.100.72" }); const [c, d] = await done(u); assert.equal(c, 200); assert.equal(d.projects.length, 1); assert.equal(d.projects[0].packages.length, 1); } });
 test("one IPv6 network cannot fill the queue", async () => { let c = 202; for (let i = 0; i < 26 && c === 202; i++) [c] = await call("/api/map", { u: "wide" + i }, { ip: "2001:db8:9:" + i.toString(16) + "::1" }); assert.equal(c, 429); await done("wide24", 60000); });
 test("opting out while the map is being made leaves nothing behind", async () => {
   let go; hold = new Promise(r => go = r); await call("/api/map", { u: "midway" }, { ip: "198.51.100.8" }); await wait(300); hold = null; gists.midway = [[1, "machcone-remove.txt"]];

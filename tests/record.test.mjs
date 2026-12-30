@@ -20,8 +20,8 @@ test("the words name both days and the difference", () => { const e = (day, tota
   assert.equal(change([e("2026-12-30", 1200)]), "1,200 on 30 Dec 2026, the first entry"); assert.equal(change([e("2026-12-30", 1200), e("2027-01-06", 1250)]), "1,200 on 30 Dec 2026, 1,250 on 6 Jan 2027 (+50)");
   assert.match(change([e("2026-12-30", 12), e("2027-01-06", 10)]), /\(\u22122\)$/); assert.match(change([e("2026-12-30", 12), e("2027-01-06", 12)]), /no change/); });
 
-test("the weekly count keeps what has an answer and belongs to the project", async () => { const asked = [], home = { lib: "o/r", gone: "o/r", other: "else/r" };
-  const net = { gql: async () => null, json: async (u, pick) => { const n = u.match(/packages\/([^/#]+)/)[1]; if (n === "broken") throw new Error("deps.dev answered 500");
-      return pick(u.includes("/versions/") ? { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: "github.com/" + home[n] } }] } : { versions: [{ versionKey: { version: "1.0.0" }, isDefault: true }] }); },
-    counts: async (l, fresh) => { asked.push(l.map(k => k.name), fresh); return l.map(k => k.name === "gone" ? null : 880); } };
-  const row = name => ({ repo: "o/r", system: "NPM", name, total: 900 }); assert.deepEqual(await recount(["broken", "gone", "other", "lib"].map(row), net), [null, null, null, { system: "NPM", name: "lib", total: 880 }]); assert.deepEqual(asked, [["gone", "lib"], true]); });
+test("the weekly count keeps what has an answer and belongs to the project", async () => { const home = { lib: "O/R", moved: "old/r", other: "else/r" }, asked = [];
+  const net = { gql: async (q, v, pick) => { asked.push(q); return pick({ r0: { nameWithOwner: "o/r" }, r1: { nameWithOwner: "else/r" } }); },
+    packages: async (l, fresh) => { asked.push(fresh); return l.map(k => k.name === "gone" ? null : { total: 880, repo: home[k.name] || null }); } };
+const row = name => ({ repo: "o/r", system: "NPM", name, total: 900 }), is = name => ({ system: "NPM", name, total: 880 });
+  assert.deepEqual(await recount(["homeless", "gone", "moved", "other", "lib"].map(row), net), [null, null, is("moved"), null, is("lib")]); assert.equal(asked.length, 2); assert.equal(asked[0], true); });

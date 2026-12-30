@@ -3,7 +3,8 @@
 //   net.site(url, pick) -> the same for other sites that may fail; null then
 //   A last argument `true` to gql marks a question the map can do without: its answer may be null.
 //   "soft" in its place also gives null when GitHub cannot answer, instead of trying the whole map again.
-//   net.counts(packages) -> how many packages name each as a dependency, null where that is unknown
+//   net.packages(packages) -> { total, repo } for each: how many packages name it as a dependency, and the GitHub repository
+//   that its registry page leads to, or null. Null for a package that is not known
 //   net.allow(id) -> false for an account that asked not to be mapped
 // `pick` keeps only what is needed, because the Worker stores every answer until the map is done. The same calls
 // must always come in the same words: the Worker runs collect() again from the start and answers from that store.
@@ -56,32 +57,28 @@ export function manifestNames(files, repoName) {
   return out;
 }
 
-/** The version whose registry data is read: the default one, else the latest published. */
-export const versionToRead = versions => (versions.find(v => v.isDefault) || [...versions].sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""))[0])?.versionKey.version || null;
-
-/** The GitHub repositories that the registry page of a package names. Null when deps.dev does not know the package. */
-async function linksOf({ system, name }, net) {
-  const base = `${DEPS}/systems/${system}/packages/${encodeURIComponent(name)}`;
-  // Answers are kept by address; "#3" keeps this one apart from what other versions of this file stored. It is never sent.
-  const version = await net.json(base + "#3", j => versionToRead(j.versions || [])); if (!version) return null;
-  return await net.json(`${base}/versions/${encodeURIComponent(version)}`, v => (v.relatedProjects || []).filter(p => p.relationType === "SOURCE_REPO")
-    .map(p => p.projectKey?.id || "").filter(id => /^github\.com\/[\w.-]+\/[\w.-]+$/.test(id)).map(id => id.slice(11))) || [];
-}
-/** Whether the registry page of a package leads to this repository. */
-async function linksBack(k, repo, net) {
-  const links = await linksOf(k, net) || [], is = r => r?.toLowerCase() === repo.toLowerCase(); if (links.some(is)) return true;
-  // The registry may still name the repository as it was called before it moved; GitHub follows the move.
-  for (const l of new Set(links.slice(0, 2))) { const [o, n] = l.split("/");
-    if (is(await net.gql("query($o:String!,$n:String!){repository(owner:$o,name:$n){nameWithOwner}}", { o, n }, d => d.repository?.nameWithOwner || null, true))) return true; }
-  return false;
+const sameRepo = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+/** What GitHub calls these repositories now. A registry may still name one as it was called before it moved. */
+async function currentNames(repos, net) {
+  const out = new Map(), asked = [...new Set(repos)];
+  for (let i = 0; i < asked.length; i += 50) {
+    const part = asked.slice(i, i + 50);
+    const fields = part.map((r, k) => { const [o, n] = r.split("/"); return `r${k}:repository(owner:${JSON.stringify(o)},name:${JSON.stringify(n)}){nameWithOwner isArchived isPrivate}`; });
+    const found = await net.gql(`query{${fields.join(" ")}}`, {}, d => part.map((_, k) => d[`r${k}`] || null), true) || [];
+    part.forEach((r, k) => found[k] && out.set(r, found[k]));
+  }
+  return out;
 }
 
-/** Counts packages of the record again. The answers are in the order of `list`, null where the registry no longer leads to the project or nothing is known now. */
-export async function recount(list, net) {
-  const ok = await pool(list, 3, async k => { try { return await linksBack(k, k.repo, net); } catch (e) { if (e.stop) throw e; return false; } });
-  const left = list.filter((_, i) => ok[i]), totals = await net.counts(left, true);
-  return list.map(k => { const i = left.indexOf(k); return i < 0 || totals[i] === null ? null : { system: k.system, name: k.name, total: totals[i] }; });
+/** Looks packages up, each with the project in `repo` that should own it. Null where the registry page does not lead to that project, or nothing is known. */
+async function ownPackages(list, net, fresh = false) {
+  const known = await net.packages(list, fresh), leadsTo = (k, i) => known[i]?.repo && sameRepo(known[i].repo, k.repo);
+  const now = await currentNames(list.flatMap((k, i) => known[i]?.repo && !leadsTo(k, i) ? [known[i].repo] : []), net);
+  return list.map((k, i) => leadsTo(k, i) || (known[i]?.repo && sameRepo(now.get(known[i].repo)?.nameWithOwner, k.repo)) ? { system: k.system, name: k.name, total: known[i].total } : null);
 }
+
+/** Counts packages of the record again, in the order of `list`. */
+export const recount = (list, net) => ownPackages(list, net, true);
 
 const JVM = `pom:object(expression:"HEAD:pom.xml"){...B} props:object(expression:"HEAD:gradle.properties"){...B} gradle:object(expression:"HEAD:build.gradle"){...B} kts:object(expression:"HEAD:build.gradle.kts"){...B}`;
 const jvmTexts = o => Object.fromEntries(["pom", "props", "gradle", "kts"].map(k => [k, o?.[k]?.text]).filter(e => e[1]));
@@ -114,12 +111,11 @@ export async function packagesOf(repos, net, most = LIMITS.packages) {
     }
     if (Object.keys(o.jvm).length) { const listed = await net.json(`${DEPS}/projects/${encodeURIComponent("github.com/" + r)}:packageversions`, j => { const c = new Map(); for (const v of j.versions || []) if (v.versionKey?.system === "MAVEN") c.set(v.versionKey.name, (c.get(v.versionKey.name) || 0) + 1); return [...c].slice(0, 200); }) || [];
       names.unshift(...mavenNames(o.jvm, r, listed, most > LIMITS.packages ? 8 : 3)); }
-    names = names.slice(0, most); const ok = await pool(names, 4, n => linksBack(n, r, net));
-    out.set(r, names.filter((_, i) => ok[i]));
+    out.set(r, names.slice(0, most));
   });
-  // All packages are counted with one question, or a few, since the hourly number of questions is small.
-  const all = [...out.values()].flat(), totals = await net.counts(all), total = new Map(all.map((k, i) => [k, totals[i]]));
-  for (const [r, list] of out) out.set(r, list.filter(k => total.get(k) !== null).map(({ system, name }, i, l) => ({ system, name, total: total.get(l[i]) })).sort((a, b) => b.total - a.total));
+  // All packages are looked up with one question, or a few, since the hourly number of questions is small.
+  const claimed = [...out].flatMap(([repo, names]) => names.map(k => ({ ...k, repo }))), owned = await ownPackages(claimed, net);
+  for (const r of repos) out.set(r, owned.filter((k, i) => k && claimed[i].repo === r).sort((a, b) => b.total - a.total));
   return out;
 }
 
@@ -159,12 +155,9 @@ async function wantedIn(login, given, net, say) {
   // Packages of the account's own would take the places of those that somebody else keeps up.
   const mine = new Set(repos.flatMap(r => r.names).map(same)), listed = repos.map(r => ({ repo: r.repo, uses: r.uses.filter(u => !mine.has(same(u.name))) })).filter(r => r.uses.length);
   const named = mostUsed(listed, Infinity), packages = named.slice(0, LIMITS.uses), out = { repos: listed.length, named: named.length, packages: packages.length, lost: 0, openings: [], quiet: [] }; if (!packages.length) return out;
-  const homes = await pool(packages, 4, async p => (await linksOf(p, net))?.[0]);
-  // The registry may name a repository as it was called before it moved; GitHub follows the move.
-  const asked = [...new Set(homes.filter(Boolean))], real = asked.length ? await net.gql(`query{${asked.map((r, k) => { const [o, n] = r.split("/"); return `r${k}:repository(owner:${JSON.stringify(o)},name:${JSON.stringify(n)}){nameWithOwner isArchived isPrivate}`; }).join(" ")}}`, {},
-    d => asked.map((_, k) => { const r = d[`r${k}`]; return r && !r.isArchived && !r.isPrivate ? r.nameWithOwner : null; }), true) || [] : [];
+  const homes = (await net.packages(packages)).map(k => k?.repo), now = await currentNames(homes.filter(Boolean), net);
   const known = new Set(given.map(p => p.repo.toLowerCase())), projects = new Map();
-  packages.forEach((p, i) => { const repo = homes[i] && real[asked.indexOf(homes[i])]; if (!repo || known.has(repo.toLowerCase()) || repo.split("/")[0].toLowerCase() === login.toLowerCase()) return;
+  packages.forEach((p, i) => { const home = now.get(homes[i]), repo = home?.nameWithOwner; if (!repo || home.isArchived || home.isPrivate || known.has(repo.toLowerCase()) || sameRepo(repo.split("/")[0], login)) return;
     const old = projects.get(repo); if (!old) projects.set(repo, { repo, package: p.name, system: p.system, by: [...p.by] }); else for (const b of p.by) if (!old.by.includes(b)) old.by.push(b); });
   out.lost = packages.filter((_, i) => !homes[i]).length;
   say("Looking for work that these packages ask help with");
