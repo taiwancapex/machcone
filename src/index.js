@@ -1,7 +1,8 @@
 // The API of Machcone. Pages are static assets; only the front page, /u/ and /r/ pass through this file.
 import { DurableObject } from "cloudflare:workers";
-import { collect, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
+import { collect, recount, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
+import { TABLES, INDEX, RECORD, note, due, nextDue, putOff, erase, recordOf, csv } from "./record.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
 import { picture, WIDTH, HEIGHT } from "./png.js";
@@ -14,6 +15,7 @@ const RULES = {
   calls: 40,            // outside requests per alarm; Workers Free allows 50 per invocation
   together: 3,          // maps made side by side; they share the calls of one alarm, and most of a map is waiting for GitHub
   perJob: 800,          // package questions per map; what is left after that is not counted, and the map says so
+  recount: 5 * MIN, recountCalls: 20, // the weekly count of the record: one small step in this time, and only while nobody waits for a map
   spare: 600,           // from here on no more questions that only improve a count: finding issues to help with needs the rest
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
@@ -49,8 +51,8 @@ export class Desk extends DurableObject {
       "memo(login TEXT, key TEXT, value TEXT, PRIMARY KEY(login, key)) WITHOUT ROWID", "deps(url TEXT PRIMARY KEY, at INTEGER, value TEXT) WITHOUT ROWID",
       "asks(kind TEXT, who TEXT, at INTEGER)", "days(day TEXT, what TEXT, c INTEGER, PRIMARY KEY(day, what)) WITHOUT ROWID", "salts(day INTEGER PRIMARY KEY, salt TEXT)", "meta(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID",
       // The date of the gist an owner last used stays after "allow", so that nobody can use an older one again.
-      "owners(id INTEGER PRIMARY KEY, login TEXT, blocked INTEGER, gist TEXT)"]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${t}`);
-    this.sql.exec("CREATE INDEX IF NOT EXISTS asks_who ON asks(who, kind, at)");
+      "owners(id INTEGER PRIMARY KEY, login TEXT, blocked INTEGER, gist TEXT)", ...TABLES]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${t}`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS asks_who ON asks(who, kind, at)"); this.sql.exec(INDEX);
     ctx.blockConcurrencyWhile(() => this.plan()); // whatever ran before has ended with the old object, so do not wait for its spare alarm
   }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
@@ -167,7 +169,7 @@ export class Desk extends DurableObject {
     const nodes = list.filter(g => g?.public).map(g => ({ createdAt: g.created_at, files: Object.keys(g.files || {}).map(name => ({ name })) })).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
     return { ...user, gists: { nodes } };
   }
-  forget(id, key) { this.sql.exec("DELETE FROM maps WHERE id=? OR login=?", id, key); this.drop(key);
+  forget(id, key) { this.sql.exec("DELETE FROM maps WHERE id=? OR login=?", id, key); this.drop(key); erase(this.sql, key);
     this.sql.exec("DELETE FROM projects WHERE owner=? OR substr(repo,1,?)=?", id, key.length + 1, key + "/"); for (const j of this.sql.exec("SELECT login FROM jobs WHERE substr(login,1,?)=?", key.length + 1, key + "/").toArray()) this.drop(j.login);
     // On the pages of other projects only the person goes; their merges join those without a name.
     for (const p of this.sql.exec("SELECT repo, body FROM projects WHERE instr(body, ?)>0", `"id":${id},`).toArray()) { const d = JSON.parse(p.body), gone = d.people.filter(x => x.id === id);
@@ -176,8 +178,8 @@ export class Desk extends DurableObject {
 
   /** Sets the one alarm from what is stored: the next job that may run, or cleaning up. */
   async plan() {
-    const now = Date.now(), job = this.one("SELECT MIN(ready) t FROM jobs WHERE code IS NULL").t, tidy = this.one("SELECT 1 FROM asks LIMIT 1") || this.one("SELECT 1 FROM jobs LIMIT 1") ? HOUR : DAY;
-    await this.ctx.storage.setAlarm(job === null ? now + tidy : Math.min(now + HOUR, Math.max(now, job, this.resting())));
+    const now = Date.now(), job = this.one("SELECT MIN(ready) t FROM jobs WHERE code IS NULL").t, tidy = this.one("SELECT 1 FROM asks LIMIT 1") || this.one("SELECT 1 FROM jobs LIMIT 1") ? HOUR : DAY, count = nextDue(this.sql) ?? Infinity;
+    await this.ctx.storage.setAlarm(job === null ? Math.min(now + tidy, Math.max(count, +(this.meta("recounted") || 0) + RULES.recount, now)) : Math.min(now + HOUR, Math.max(now, job, this.resting())));
   }
   /** The examples on the front page open at once: their maps are made again every week. */
   examples() { const old = Date.now() - RULES.cardAge; if (this.waiting().length >= RULES.cardQueue) return;
@@ -189,10 +191,35 @@ export class Desk extends DurableObject {
 
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + 5 * MIN); // if this run is cut off
-    if (Date.now() - +(this.meta("tidied") || 0) > HOUR / 2) { this.tidy(); this.examples(); this.meta("tidied", Date.now()); }
+    if (Date.now() - +(this.meta("tidied") || 0) > HOUR / 2) { this.tidy(); this.seed(); this.examples(); this.meta("tidied", Date.now()); }
     const now = Date.now(), jobs = this.resting() > now ? [] : this.sql.exec("SELECT * FROM jobs WHERE code IS NULL AND ready<=? ORDER BY turn LIMIT ?", now, RULES.together).toArray();
     const ends = await Promise.allSettled(jobs.map(job => this.work(job, Math.floor(RULES.calls / jobs.length)))), broke = ends.find(e => e.status === "rejected"); if (broke) throw broke.reason;
+    if (!this.waiting().length && Date.now() - +(this.meta("recounted") || 0) >= RULES.recount) await this.recount();
     await this.plan();
+  }
+
+  /** Adds to the record what a finished map or page found, for projects whose owner did not opt out. */
+  write(repo, packages, at, again) { return this.blocked(repo.toLowerCase()) ? 0 : note(this.sql, repo, packages, at, again); }
+  /** Maps from before there was a record start it, a few at a time. */
+  seed() { for (const [table, key] of [["maps", "login"], ["projects", "repo"]]) { const from = this.meta("seeded-" + table) || ""; if (from === "done") continue;
+    const rows = this.sql.exec(`SELECT ${key} k, at FROM ${table} WHERE ${key}>? ORDER BY ${key} LIMIT 25`, from).toArray();
+    for (const r of rows) { const d = parse(this.one(`SELECT body FROM ${table} WHERE ${key}=?`, r.k).body); for (const p of d?.projects || (d ? [d] : [])) this.write(p.repo, p.packages || [], r.at); }
+    this.meta("seeded-" + table, rows.length < 25 ? "done" : rows.at(-1).k); } }
+  /** One step of the weekly count. Answers are kept by address, so a package that needs more calls than one step has goes on in the next. */
+  async recount() {
+    this.meta("recounted", Date.now()); const net = this.net("#record", () => true, 0, RULES.recountCalls);
+    for (const k of due(this.sql, Date.now(), 10)) {
+      if (this.waiting().length) return; // somebody has asked for a map
+      try { const found = await recount(k, k.repo, net); putOff(this.sql, k, Date.now() + (found ? RECORD.week : RECORD.later)); if (found && this.write(k.repo, [found], Date.now(), true)) this.count("recorded"); }
+      catch (e) { if (e instanceof Later) this.meta("rest", Math.min(e.until, Date.now() + HOUR)); if (e instanceof Pause || e instanceof Later) return; console.error("recount failed", e.message); putOff(this.sql, k, Date.now() + RECORD.later); }
+    }
+    this.sql.exec("DELETE FROM memo WHERE login='#record'");
+  }
+  /** The record of one project, for its page and for anybody who wants the numbers. */
+  history(repo, table = false) {
+    if (this.blocked(repo.toLowerCase())) return says(410, BLOCKED);
+    const packages = recordOf(this.sql, repo); if (!packages.length) return says(404, "There is no record of this project yet.", { missing: true });
+    return { code: 200, body: table ? csv(repo.toLowerCase(), packages) : JSON.stringify({ project: repo.toLowerCase(), note: "Dependents as resolved by deps.dev on each day, for the version that had the most. Lower bounds. Packages overlap, so never add them up.", source: "deps.dev, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), recorded by Machcone", packages }) };
   }
 
   async work(job, room) {
@@ -206,12 +233,12 @@ export class Desk extends DurableObject {
       if (key.includes("/")) {
         const { prs, owner, ...d } = await collectProject(key, net, say => set("say=?", say)), text = JSON.stringify({ ...d, ...peopleIn(prs, net.allow), cut: net.cut });
         if (!put(text)) return;
-        if (mine() && !(owner && !net.allow(owner))) { this.sql.exec("INSERT OR REPLACE INTO projects VALUES(?,?,?,?)", key, owner, Date.parse(d.at), text); this.count("made"); }
+        if (mine() && !(owner && !net.allow(owner))) { this.sql.exec("INSERT OR REPLACE INTO projects VALUES(?,?,?,?)", key, owner, Date.parse(d.at), text); this.count("made"); if (!net.cut) this.write(d.repo, d.packages, Date.parse(d.at)); }
         return this.drop(key);
       }
       const { id, ...map } = await collect(key, net, say => set("say=?", say)), text = JSON.stringify({ ...map, cut: net.cut });
       if (!put(text)) return;
-      if (mine() && net.allow(id)) { this.sql.exec("INSERT OR REPLACE INTO maps VALUES(?,?,?,?,?)", key, id, Date.parse(map.at), text, JSON.stringify(brief(map))); this.count("made"); } // the account may have opted out meanwhile
+      if (mine() && net.allow(id)) { this.sql.exec("INSERT OR REPLACE INTO maps VALUES(?,?,?,?,?)", key, id, Date.parse(map.at), text, JSON.stringify(brief(map))); this.count("made"); if (!net.cut) for (const p of map.projects) this.write(p.repo, p.packages, Date.parse(map.at)); } // the account may have opted out meanwhile
       this.drop(key);
     } catch (e) {
       net.stopped = true; await Promise.allSettled(net.open); // answers on their way are worth keeping
@@ -325,6 +352,8 @@ export default {
       if (to) { if (opened(req, "")) ctx.waitUntil(desk.count("address").catch(() => {})); return Response.redirect(url.origin + to, 302); }
       if (!(await env.API_LIMITER.limit({ key: ip })).success) return reply(says(429, "Too many requests. Wait a minute."));
       if (url.pathname === "/api/days" && req.method === "GET") return reply({ code: 200, body: JSON.stringify(await desk.days()) });
+      if (url.pathname === "/api/history" && req.method === "GET") { const r = url.searchParams.get("r") || "", table = url.searchParams.get("format") === "csv"; if (!validRepo(r)) return reply(says(400, "That is not a GitHub project."));
+        const is = await desk.history(r, table), a = reply(is); if (table && is.code === 200) { a.headers.set("content-type", "text/csv; charset=utf-8"); a.headers.set("content-disposition", `attachment; filename="machcone-${r.toLowerCase().replace("/", "-")}.csv"`); } return a; }
       if (url.pathname === "/api/map" && req.method === "GET") {
         const r = url.searchParams.get("r"), u = r ?? url.searchParams.get("u") ?? "", after = +url.searchParams.get("after") || 0;
         if (r !== null && !validRepo(r)) return reply(says(400, "That is not a GitHub project."));

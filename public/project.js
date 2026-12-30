@@ -1,6 +1,18 @@
-import { n, s, projectTitle, projectFacts, unitFor } from "./words.js";
+import { n, s, projectTitle, projectFacts, unitFor, change } from "./words.js";
 import { el, titled, svg, showTip, ECO, readme } from "./app.js";
 const $ = s => document.querySelector(s), month = t => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+
+/** The record of the project's packages. It is an extra: without it the page is complete. */
+async function past(repo) {
+  const box = $("#past"), q = `/api/history?r=${encodeURIComponent(repo)}`; box.hidden = true; box.dataset.repo = repo;
+  let d; try { const r = await fetch(q); if (!r.ok) return; d = await r.json(); } catch { return; } if (box.dataset.repo !== repo) return;
+  const all = d.packages.slice(0, 8), days = all.flatMap(k => k.entries.map(e => Date.parse(e.day))), from = Math.min(...days), span = Math.max(1, Math.max(...days) - from);
+  $("#pastlist").replaceChildren(...all.map(k => { const most = Math.max(1, ...k.entries.map(e => e.total)), at = k.entries.map(e => [4 + (Date.parse(e.day) - from) / span * 252, 40 - e.total / most * 34]), [x, y] = at.at(-1);
+    const words = change(k.entries), line = svg("svg", { class: "trend", viewBox: "0 0 260 44", "aria-hidden": "true" }, svg("path", { d: "M4 40H256", class: "base", fill: "none" }), svg("path", { d: "M" + at.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L"), fill: "none", stroke: `var(--${k.system})`, "stroke-width": 2, "stroke-linejoin": "round" }), svg("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: 3, fill: `var(--${k.system})` }));
+    return el("li", {}, el("div", {}, el("b", {}, k.name), el("small", {}, ECO[k.system])), line, el("div", {}, words)); }));
+  $("#pastnote").replaceChildren(d.packages.length > 8 ? `The ${d.packages.length} packages and every entry: ` : "Every entry, with the version that was counted: ", el("a", { href: q + "&format=csv", download: "" }, "CSV"), " or ", el("a", { href: q }, "JSON"), ". Counts are from deps.dev (CC BY 4.0). To cite them, name Machcone, this page's address and the day of the entry. A fall can also mean that deps.dev counts differently.");
+  box.hidden = false;
+}
 
 /** The page of a project: who had work merged there, latest first, and the packages that depend on it. */
 export function project(d, again) {
@@ -35,6 +47,8 @@ export function project(d, again) {
     return el("li", {}, el("div", {}, el("b", {}, k.name), el("small", {}, `${ECO[k.system]}, version ${k.version}`)), strip, el("div", { className: "count" }, el("b", {}, n(k.total)), el("small", {}, `${n(k.direct)} directly`))); };
   const packs = $("#pmorepacks"); $("#plist").replaceChildren(...d.packages.slice(0, 8).map(pack)); packs.hidden = d.packages.length <= 8; packs.textContent = `Show ${d.packages.length - 8} more packages`;
   packs.onclick = () => { $("#plist").append(...d.packages.slice(8).map(pack)); packs.hidden = true; };
+
+  past(d.repo);
 
   $("#pnotes").replaceChildren(...[
     "People are in the order of their latest merge, not of importance. Reviews, issues and commits pushed without a pull request do not show here.",

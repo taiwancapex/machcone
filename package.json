@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/core.test.mjs tests/worker.test.mjs tests/extension.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/record.test.mjs tests/worker.test.mjs tests/extension.test.mjs",
     "dev": "node tools/dev.mjs"
   }
 }
