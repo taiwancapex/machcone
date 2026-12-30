@@ -1,5 +1,5 @@
 import { n, s, projectTitle, projectFacts, unitFor, change } from "./words.js";
-import { el, titled, svg, showTip, ECO, readme, COUNTED } from "./app.js";
+import { el, titled, svg, showTip, ECO, readme, COUNTED, dots, licence, linkButton } from "./app.js";
 const $ = s => document.querySelector(s),
   month = t => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -56,7 +56,7 @@ async function past(repo) {
     " or ",
     el("a", { href: q }, "JSON"),
     ". Counts are from ecosyste.ms, and like the downloads they are under ",
-    el("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/", rel: "noopener license" }, "CC BY-SA 4.0"),
+    licence(),
     ". To cite them, name ecosyste.ms, Machcone, this page's address and the day of the entry. A package that stopped using this one stays in the count, so the line shows how many have ever used it. A jump can also mean that ecosyste.ms counts differently.",
   );
   box.hidden = false;
@@ -73,17 +73,7 @@ export function project(d, again) {
   $("#about").hidden = !d.about;
   $("#pfacts").textContent = projectFacts(d);
   $("#source").href = "https://github.com/" + d.repo;
-  $("#plink").onclick = async e => {
-    const b = e.currentTarget,
-      link = `${location.origin}/r/${d.repo}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      b.textContent = "Link copied";
-    } catch {
-      prompt("Copy this link", link);
-    }
-    setTimeout(() => (b.textContent = "Copy link"), 2000);
-  };
+  linkButton("#plink", `${location.origin}/r/${d.repo}`);
   readme(
     "p",
     `${location.origin}/card/${d.repo}.svg`,
@@ -163,20 +153,11 @@ export function project(d, again) {
   $("#punit").textContent =
     `One dot is ${s(unit, "package")}. Packages that depend on several of these are counted at each, so the numbers must not be added up.`;
   const pack = k => {
-    const dots = Math.round(k.total / unit),
-      strip = svg("svg", { class: "dots", viewBox: "0 0 260 34", "aria-hidden": "true" });
-    if (!dots) strip.append(svg("circle", { cx: 4, cy: 17, r: 1.8, fill: "none", stroke: `var(--${k.system})` }));
-    else {
-      let path = "";
-      for (let i = 0; i < dots; i++) {
-        const r = i % 7,
-          o = (r % 2 ? -1 : 1) * Math.ceil(r / 2);
-        path += `M${4 + Math.floor(i / 7) * 4.6} ${17 + o * 4.6}h.01`;
-      }
-      strip.append(
-        svg("path", { d: path, stroke: `var(--${k.system})`, "stroke-width": 3.2, "stroke-linecap": "round" }),
-      );
-    }
+    const strip = svg(
+      "svg",
+      { class: "dots", viewBox: "0 0 260 34", "aria-hidden": "true" },
+      dots(Math.round(k.total / unit), k.system, { x: 4, y: 17, rows: 7, gap: 4.6 }),
+    );
     return el(
       "li",
       {},

@@ -21,6 +21,18 @@ export const svg = (tag, at, ...kids) => {
   e.append(...kids);
   return e;
 };
+/** So many dots in columns that grow from the middle line, or a hollow one for a package with less than a dot. */
+export function dots(count, system, { x, y, rows, gap }) {
+  const stroke = `var(--${system})`;
+  if (!count) return svg("circle", { cx: x, cy: y, r: 1.8, fill: "none", stroke });
+  let path = "";
+  for (let i = 0; i < count; i++) {
+    const row = i % rows,
+      off = (row % 2 ? -1 : 1) * Math.ceil(row / 2);
+    path += `M${x + Math.floor(i / rows) * gap} ${y + off * 4.6}h.01`;
+  }
+  return svg("path", { d: path, stroke, "stroke-width": 3.2, "stroke-linecap": "round" });
+}
 const tip = el("div", { id: "tip", hidden: true });
 document.body.append(tip);
 export function showTip(text, x, y) {
@@ -208,17 +220,7 @@ function show(d) {
           el("a", { href: url, download: `${d.login}-machcone.png` }).click();
           setTimeout(() => URL.revokeObjectURL(url), 5000);
         });
-    $("#copy").onclick = async e => {
-      const b = e.currentTarget,
-        link = home(d.login);
-      try {
-        await navigator.clipboard.writeText(link);
-        b.textContent = "Link copied";
-      } catch {
-        prompt("Copy this link", link);
-      }
-      setTimeout(() => (b.textContent = "Copy link"), 2000);
-    };
+    linkButton("#copy", home(d.login));
   }
   readme("", `${location.origin}/card/${encodeURIComponent(d.login)}.svg`, "Where my code went", home(d.login));
   openings(d);
@@ -253,7 +255,9 @@ function show(d) {
   $("#mine").href = "/privacy?u=" + encodeURIComponent(d.login);
 }
 
-const licence = "https://creativecommons.org/licenses/by-sa/4.0/";
+/** The licence of the counts, as a link. */
+export const licence = () =>
+  el("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/", rel: "noopener license" }, "CC BY-SA 4.0");
 /** What a count is and where it comes from. Maps and project pages show both; the second is also what the licence of the data asks for. */
 export const COUNTED = [
   "Downstream means packages that name the project's package directly as a dependency, for development too, in any of their releases. Some may have dropped it since. Packages that need it only through others are not counted.",
@@ -261,7 +265,7 @@ export const COUNTED = [
     "Package counts are from ",
     el("a", { href: "https://packages.ecosyste.ms/", rel: "noopener" }, "ecosyste.ms"),
     " under ",
-    el("a", { href: licence, rel: "noopener license" }, "CC BY-SA 4.0"),
+    licence(),
     ". Machcone used deps.dev before. That site also followed dependencies through other packages, counted each version apart, and stopped on 14 December 2026 to do so for new versions. Numbers from before the change cannot be compared with these.",
   ],
 ];
@@ -283,6 +287,19 @@ export function readme(p, pic, alt, to, line) {
       $(`#${p}sample`).src = pic;
       if (line) $(`#${p}line`).src = line;
     }
+  };
+}
+/** A button that copies the address of a page. */
+export function linkButton(button, link) {
+  $(button).onclick = async e => {
+    const b = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(link);
+      b.textContent = "Link copied";
+    } catch {
+      prompt("Copy this link", link);
+    }
+    setTimeout(() => (b.textContent = "Copy link"), 2000);
   };
 }
 /** Markdown to copy, and its button. */
@@ -431,25 +448,11 @@ function rivers(d, shown, unit) {
     };
     t.onpointerleave = () => showTip("");
     const k = top(p),
-      dots = k.total / unit,
+      share = k.total / unit,
       delta = svg("svg", { class: "delta", viewBox: "0 0 250 60", "aria-hidden": "true" });
     const H = w(c);
     delta.append(svg("path", { class: "flow", d: `M-2 ${30 - H}L10 ${30 - H}L10 ${30 + H}L-2 ${30 + H}Z` }));
-    if (dots < 1) delta.append(svg("circle", { cx: 16, cy: 30, r: 1.8, fill: "none", stroke: `var(--${k.system})` }));
-    else {
-      let path = "";
-      const N = Math.round(dots),
-        ROWS = 11;
-      for (let i = 0; i < N; i++) {
-        const col = Math.floor(i / ROWS),
-          r = i % ROWS,
-          o = (r % 2 ? -1 : 1) * Math.ceil(r / 2);
-        path += `M${14.6 + col * 4.2} ${30 + o * 4.6}h.01`;
-      }
-      delta.append(
-        svg("path", { d: path, stroke: `var(--${k.system})`, "stroke-width": 3.2, "stroke-linecap": "round" }),
-      );
-    }
+    delta.append(dots(share < 1 ? 0 : Math.round(share), k.system, { x: 14.6, y: 30, rows: 11, gap: 4.2 }));
     return el(
       "li",
       {},
