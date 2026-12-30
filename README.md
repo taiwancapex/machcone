@@ -87,7 +87,7 @@ Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` 
 
 ## Search engines
 
-`/`, `/guide` and `/privacy` are in `sitemap.xml` and may be indexed; change `lastmod` there with the text. `/u/<login>` and `/r/<owner>/<project>` stay `noindex`: people did not ask to be in search results. The `<hex>.txt` in `public/` is the public IndexNow key.
+`/`, `/guide`, the pages in `public/guide/` and `/privacy` are in `sitemap.xml` and may be indexed; change `lastmod` there with the text. The pages in `public/guide/` name counts with the day they were read: read them again before you change that day. `/u/<login>` and `/r/<owner>/<project>` stay `noindex`: people did not ask to be in search results. The `<hex>.txt` in `public/` is the public IndexNow key.
 
 ## License and name
 

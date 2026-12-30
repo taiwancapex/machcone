@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to see which packages depend on an npm package | Machcone</title><meta name="description" content="Where to list the dependents of an npm package, why npm, GitHub, ecosyste.ms and deps.dev give different counts, and how to ask the same question inside your own project."><link rel="canonical" href="https://machcone.taiwancapex.com/guide/npm-dependents"><meta property="og:title" content="How to see which packages depend on an npm package"><meta property="og:description" content="Where to list the dependents of an npm package, why npm, GitHub, ecosyste.ms and deps.dev give different counts, and how to ask the same question inside your own project."><meta property="og:image" content="https://machcone.taiwancapex.com/brand/preview.png"><meta property="og:type" content="article"><meta property="og:url" content="https://machcone.taiwancapex.com/guide/npm-dependents"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="64x64" href="/brand/icon-64.png"><link rel="icon" type="image/svg+xml" sizes="any" href="/brand/tab.svg"><link rel="apple-touch-icon" href="/brand/icon-180.png"><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to see which packages depend on an npm package", "description": "Where to list the dependents of an npm package, why npm, GitHub, ecosyste.ms and deps.dev give different counts, and how to ask the same question inside your own project.", "url": "https://machcone.taiwancapex.com/guide/npm-dependents", "image": "https://machcone.taiwancapex.com/brand/preview.png", "datePublished": "2026-12-30", "author": {"@type": "Organization", "name": "TaiwanCapex", "url": "https://taiwancapex.com/"}}</script><script type="module" src="/left.js"></script><script type="module" src="/feedback.js"></script></head>
+<body><header><a class="home" href="/"><picture><source srcset="/brand/logo-dark.svg" media="(prefers-color-scheme:dark)"><img src="/brand/logo.svg" alt="" width="40" height="40"></picture>Machcone</a><nav><a href="/guide">Guide</a></nav></header>
+<main class="text"><h1>How to see which packages depend on an npm package</h1>
+<p>Open the package on npmjs.com and choose the Dependents tab. It gives a count and about fifty names. For a list that you can sort and filter, use ecosyste.ms. The npm registry's own API has no answer to this question.</p>
+<h2>One package, four counts</h2>
+<p>We looked up <code>chalk</code> on 30 December 2026. Every site counts something else, so the numbers cannot be compared with each other.</p>
+<div class="wide"><table><thead><tr><th>Where</th><th>Count</th><th>What it counts</th></tr></thead><tbody>
+<tr><td><a href="https://www.npmjs.com/package/chalk?activeTab=dependents" rel="noopener">npmjs.com</a></td><td>161,385</td><td>Packages on npm</td></tr>
+<tr><td><a href="https://packages.ecosyste.ms/registries/npmjs.org/packages/chalk/dependent_packages" rel="noopener">ecosyste.ms</a></td><td>213,868</td><td>Packages, 165,479 of them at run time and most of the rest for development</td></tr>
+<tr><td><a href="https://github.com/chalk/chalk/network/dependents" rel="noopener">GitHub</a></td><td>41,722,794</td><td>Public repositories. It lists 223,483 packages separately</td></tr>
+<tr><td><a href="https://deps.dev/npm/chalk/4.1.2/dependents" rel="noopener">deps.dev</a></td><td>368,478</td><td>Packages that end up with version 4.1.2, 57,725 of them directly</td></tr></tbody></table></div>
+<h2>Find the dependents that matter</h2>
+<ol class="steps"><li>Open the package's page on <a href="https://packages.ecosyste.ms/" rel="noopener">packages.ecosyste.ms</a> and follow its dependent packages.</li>
+<li>Set the kind to <code>runtime</code>. Packages that need yours only for their own development drop out.</li>
+<li>Sort by downloads, descending. The list for chalk then starts with wrap-ansi, color-convert and yargs, where the default order starts with names that few people know.</li></ol>
+<p>For a script, the same data is an API. This address gives <code>dependent_packages_count</code> and, as <code>dependent_packages_url</code>, the address of the list:</p>
+<pre><code>https://packages.ecosyste.ms/api/v1/registries/npmjs.org/packages/chalk</code></pre>
+<p>The data has a CC BY-SA 4.0 license, so name the source when you publish it.</p>
+<h2>Direct or through another package</h2>
+<p>The site of deps.dev also counts packages that reach yours through others, and counts each version apart. That matters after a major release: chalk 4.1.2, from 2021, had 368,478 dependents there, and the newest version, 6.0.1, had 6,650. Look at the last version of each major line before you decide that a package is no longer used.</p>
+<p>On 14 December 2026 deps.dev <a href="https://github.com/google/deps.dev/issues/427" rel="noopener">stopped working out dependents for newly published versions</a>. The older counts stay on its site and in its API until 20 May 2027. Use it for the past, not for a release of this month.</p>
+<h2>Which of my own packages needs it?</h2>
+<p>That is a question about one project, and npm answers it. In the project's folder:</p>
+<pre><code>npm explain chalk</code></pre>
+<p>It prints each installed copy and the chain of packages that asked for it. <code>npm ls chalk</code> shows the same as a tree.</p>
+<h2>What no list shows</h2>
+<ul><li>Private packages and closed applications. npm download counts include them, but also every run of a build server.</li>
+<li>Packages that carry a copy of the code and do not name it as a dependency.</li>
+<li>Whether a dependent is still maintained. Sort by the latest release to see that.</li></ul>
+<h2>From a package to the people</h2>
+<p>A <a href="/r/chalk/chalk">project page on Machcone</a> puts the packages of a repository next to the people whose pull requests it merged. Its counts come from deps.dev, with the limit above. For your own work, see <a href="/guide">how to find out who depends on it</a>.</p>
+</main><footer><p><a href="/">Machcone</a> <a href="/guide">Guide</a> <a href="/privacy">Privacy and opting out</a></p><p>Made by <a href="https://github.com/taiwancapex" rel="me noopener">taiwancapex on GitHub</a>. The code is <a href="https://github.com/taiwancapex/machcone" rel="noopener">open source</a>.</p>
+<ul><li><a href="https://taiwancapex.com/" referrerpolicy="origin">TaiwanCapex</a> Who is building factories in Taiwan, from public records.</li><li><a href="https://nullcline.taiwancapex.com/" referrerpolicy="origin">Nullcline</a> Open problems for coding agents, with every answer checked by a computer.</li><li><a href="https://hindcast.taiwancapex.com/" referrerpolicy="origin">Hindcast</a> Dated tech predictions, checked against what happened.</li></ul></footer></body></html>

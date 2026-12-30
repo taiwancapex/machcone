@@ -124,8 +124,8 @@ test("visits from other countries are counted once more", () => {
   assert.deepEqual(of(req("FR")), ["map", "from-github", "abroad-map", "abroad-from-github"]);
   for (const r of [of(req("NZ")), of(req("XX")), of(req("T1")), of(req(undefined)), of(req("FR", "HeadlessChrome/140")), of(req("FR"), "")]) assert.deepEqual(r, ["map", "from-github"]); });
 test("every page in the sitemap answers, names itself as canonical and may be indexed", async () => {
-  const site = "https://machcone.taiwancapex.com", urls = [...(await (await fetch(base + "/sitemap.xml")).text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]); assert.equal(urls.length, 3); assert.match(await (await fetch(base + "/robots.txt")).text(), /Sitemap: https:/);
-  for (const u of urls) { const r = await fetch(u.replace(site, base), { redirect: "manual" }), page = await r.text(); assert.equal(r.status, 200, u); assert.ok(page.includes(`<link rel="canonical" href="${u}">`), u); assert.doesNotMatch(page, /noindex/); assert.match(page, /name="description"/);
+  const site = "https://machcone.taiwancapex.com", urls = [...(await (await fetch(base + "/sitemap.xml")).text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]); assert.equal(urls.length, 7); const front = await (await fetch(base + "/")).text(); assert.match(await (await fetch(base + "/robots.txt")).text(), /Sitemap: https:/);
+  for (const u of urls) { if (u !== site + "/") assert.ok(front.includes(`href="${u.slice(site.length)}"`), u); const r = await fetch(u.replace(site, base), { redirect: "manual" }), page = await r.text(); assert.equal(r.status, 200, u); assert.ok(page.includes(`<link rel="canonical" href="${u}">`), u); assert.doesNotMatch(page, /noindex/); assert.match(page, /name="description"/);
     for (const [, j] of page.matchAll(/ld\+json">(.*?)<\/script>/g)) JSON.parse(j); } });
 test("opting out needs the owner's gist, and an old gist never works again", async () => {
   const out = (u, action) => call("/api/opt-out", { u, action }, { ip: "198.51.100.7" }), map = () => call("/api/map", { u: "alice" }, { ip: "198.51.100.70" });
