@@ -1,6 +1,8 @@
 // How many packages name a package as a dependency, from ecosyste.ms. deps.dev counted this until 14 December 2026; for versions published since then it has no answer.
 // ecosyste.ms counts each package that names the other one directly in any of its releases, for development too. Packages that need it only through others are not in there.
 export const SOURCE = "ecosyste.ms", LICENCE = "CC BY-SA 4.0", LICENCE_URL = "https://creativecommons.org/licenses/by-sa/4.0/";
+/** Its maintainer asked for an address to write to in here. */
+export const AGENT = "machcone (https://machcone.taiwancapex.com; mailto:research@taiwancapex.com)";
 export const BATCH = 100; // packages in one question, the most that it takes
 const REGISTRY = { NPM: "npmjs.org", PYPI: "pypi.org", CARGO: "crates.io", MAVEN: "repo1.maven.org" }, SYSTEM = Object.fromEntries(Object.entries(REGISTRY).map(([k, v]) => [v, k]));
 const same = (system, name) => system === "PYPI" ? name.toLowerCase().replace(/[-_.]+/g, "-") : name;

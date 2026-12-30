@@ -2,7 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { collect, recount, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
-import { SOURCE, LICENCE, LICENCE_URL, BATCH, idOf, purlOf, countsIn } from "./counts.js";
+import { SOURCE, LICENCE, LICENCE_URL, BATCH, AGENT as COUNTS_AGENT, idOf, purlOf, countsIn } from "./counts.js";
 import { TABLES, INDEX, RECORD, note, due, nextDue, putOff, erase, recordOf, csv } from "./record.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
@@ -18,6 +18,7 @@ const RULES = {
   perJob: 800,          // package questions per map; what is left after that is not counted, and the map says so
   recount: 5 * MIN, recountCalls: 20, // the weekly count of the record: one small step in this time, and only while nobody waits for a map
   counts: 240, recountCounts: 120, // questions to ecosyste.ms in an hour, which allows 300 to an address; the record leaves the rest to visitors
+  countGap: 1000,      // ms between two of them, which never run side by side: its maintainer asked for no bursts
   recountPackages: 8,   // packages in one step of the weekly count
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
@@ -30,6 +31,7 @@ class Wait extends Error { stop = true; constructor(until) { super("ecosyste.ms 
 class TooLarge extends Error {}
 class Busy extends Error {}                        // GitHub gave up on this question
 
+const wait = ms => ms > 0 ? new Promise(r => setTimeout(r, ms)) : null;
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const says = (code, error, more = {}) => ({ code, body: JSON.stringify({ error, ...more }) });
 const BLOCKED = "This account asked not to be mapped.";
@@ -290,12 +292,17 @@ export class Desk extends DurableObject {
     return self;
   }
 
-  /** One question to ecosyste.ms, within `most` in this hour. */
-  async countOf(packages, most) {
+  /** Questions to ecosyste.ms go one after the other, also when several maps are made side by side. */
+  countOf(packages, most) {
+    const turn = (this.counting || Promise.resolve()).then(() => wait((this.counted || 0) + RULES.countGap - Date.now())).then(() => this.askCounts(packages, most)).finally(() => { this.counted = Date.now(); });
+    this.counting = turn.catch(() => {}); return turn;
+  }
+  /** One question, within `most` in this hour. */
+  async askCounts(packages, most) {
     const now = Date.now(), hour = Math.floor(now / HOUR), rest = +(this.meta("counts-rest") || 0); if (rest > now) throw new Wait(rest);
     const [h, used] = (this.meta("counts") || "0 0").split(" ").map(Number), c = h === hour ? used : 0; if (c >= most) throw new Wait((hour + 1) * HOUR); this.meta("counts", `${hour} ${c + 1}`);
     const r = await fetch(`${this.env.COUNTS_URL}/api/v1/packages/bulk_lookup`, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), body: JSON.stringify({ purls: packages.map(purlOf), compact: true }),
-      headers: { "content-type": "application/json", accept: "application/json", "user-agent": "machcone (https://machcone.taiwancapex.com)" } });
+      headers: { "content-type": "application/json", accept: "application/json", "user-agent": COUNTS_AGENT } });
     if (r.status === 429) { await r.body?.cancel(); const s = +r.headers.get("retry-after"), until = now + Math.min(HOUR, Math.max(3 * MIN, s > 0 ? s * 1000 : 10 * MIN)); this.meta("counts-rest", until); throw new Wait(until); }
     if (!r.ok) { await r.body?.cancel(); throw new Error(`ecosyste.ms answered ${r.status}`); }
     return countsIn(await readJson(r));

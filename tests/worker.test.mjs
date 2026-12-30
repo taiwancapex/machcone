@@ -5,7 +5,7 @@ import { visitor } from "../src/visitor.js"; import { apart } from "../src/count
 const free = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let base, start, child, fake, dir, log = "";
-const seen = { gql: 0, deps: 0, counts: 0, most: 0, now: 0, auth: new Set() }, gists = {}, merged = {}, broken = new Set(); let nowBroken = false, limited = 0, slow = 0, hold = null, pace = 0; const came = {};
+const seen = { gql: 0, deps: 0, counts: 0, atOnce: 0, side: 0, agents: new Set(), most: 0, now: 0, auth: new Set() }, gists = {}, merged = {}, broken = new Set(); let nowBroken = false, limited = 0, slow = 0, hold = null, pace = 0; const came = {};
 const id = l => [...l].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7);
 
 function gql(q, v) {
@@ -32,7 +32,7 @@ before(async () => {
       if (limited-- > 0) return end(403, { message: "API rate limit exceeded" }, { "retry-after": "2" });
       if (nowBroken && query.includes("mine:search")) return end(502, {});
       if (broken.has(variables.l)) return end(502, {}); if (variables.q?.includes("author:heavy ") && query.includes("additions")) { seen.heavy = (seen.heavy || 0) + 1; return end(502, {}); } const data = gql(query, variables); if (refused) { data.search.nodes.push(null); return end(200, { data, errors: [{ type: "FORBIDDEN" }] }); } return end(200, data.user === null ? { data, errors: [{ type: "NOT_FOUND" }] } : { data }); }
-    if (q.url === "/api/v1/packages/bulk_lookup") { seen.counts++; if (slow-- > 0) return end(429, {}, { "retry-after": "60" }); const { purls, compact } = JSON.parse(b); if (q.method !== "POST" || !compact || purls.length > 100) return end(400, {});
+    if (q.url === "/api/v1/packages/bulk_lookup") { seen.counts++; seen.agents.add(q.headers["user-agent"]); seen.side = Math.max(seen.side, ++seen.atOnce); await wait(300); seen.atOnce--; if (slow-- > 0) return end(429, {}, { "retry-after": "60" }); const { purls, compact } = JSON.parse(b); if (q.method !== "POST" || !compact || purls.length > 100) return end(400, {});
       return end(200, purls.filter(p => !p.includes("unknown")).flatMap(p => { const name = decodeURIComponent(p.slice("pkg:npm/".length)); return [{ name, registry: { name: "npmjs.org" }, dependent_packages_count: 40 }, { name, registry: { name: "mirror.example" }, dependent_packages_count: 9 }]; })); }
     seen.deps++; if (q.url.includes("org%2Fweird") || q.url.includes("weird")) return end(400, {}); const name = q.url.match(/packages\/([^/]+)/)[1];
     if (q.url.includes("/versions/")) return end(200, { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: `github.com/org/${name}` } }] });
@@ -70,7 +70,8 @@ test("the queue is served in order and tells the place", async () => {
 test("three maps are made side by side", async () => {
   const ip = "198.51.100.33"; pace = 200; for (const u of ["s1", "s2", "s3", "s4"]) await call("/api/map", { u }, { ip }); // the first alarm has s1 alone
   for (const u of ["s1", "s2", "s3", "s4"]) assert.equal((await done(u))[0], 200); pace = 0;
-  const [a, b, c] = ["s2", "s3", "s4"].map(u => came[u]); assert.ok(Math.max(a, b, c) - Math.min(a, b, c) < 200, JSON.stringify(came)); });
+  const [a, b, c] = ["s2", "s3", "s4"].map(u => came[u]); assert.ok(Math.max(a, b, c) - Math.min(a, b, c) < 200, JSON.stringify(came));
+  assert.equal(seen.side, 1, "ecosyste.ms is asked one question at a time"); assert.deepEqual([...seen.agents], ["machcone (https://machcone.taiwancapex.com; mailto:research@taiwancapex.com)"]); });
 test("a young map is made again only when there is new merged work, and one account is checked once in ten minutes", async () => {
   const ip = "198.51.100.40", renew = (u, ip2 = ip) => call("/api/renew", { u }, { ip: ip2 });
   for (const u of ["fresh1", "fresh2"]) { await call("/api/map", { u }, { ip }); await done(u); }
