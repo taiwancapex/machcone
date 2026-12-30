@@ -3,7 +3,8 @@ const SITES = [["github", /(^|\.)github\.com$/], ["google", /(^|\.)google\.[a-z.
   ["x", /^(t\.co|(.+\.)?(x|twitter)\.com)$/], ["linkedin", /(^|\.)(linkedin\.com|lnkd\.in)$/], ["hindcast", /^hindcast\.taiwancapex\.com$/], ["nullcline", /^nullcline\.taiwancapex\.com$/], ["taiwancapex", /^(www\.|graph\.)?taiwancapex\.com$/]];
 export function opened(req, page) {
   // Browsers say that they open a page; most bots and link previews do not. A page fetched ahead was not seen yet.
-  if (req.method !== "GET" || req.headers.get("sec-fetch-dest") !== "document" || /prefetch|prerender/.test(req.headers.get("sec-purpose") || "")) return null;
+  // Browsers that a script drives, our own tests above all, call themselves Headless and are left out too.
+  if (req.method !== "GET" || /Headless/.test(req.headers.get("user-agent") || "") || req.headers.get("sec-fetch-dest") !== "document" || /prefetch|prerender/.test(req.headers.get("sec-purpose") || "")) return null;
   let host = ""; try { host = new URL(req.headers.get("referer")).hostname; } catch {}
   return [page, "from-" + (host ? SITES.find(([, is]) => is.test(host))?.[0] || "other" : "nowhere")];
 }
