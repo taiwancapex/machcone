@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to list all your merged pull requests on GitHub | Machcone</title><meta name="description" content="One search shows every pull request you had merged in projects of others. How to export it, count it by project, get past the limit of 1,000, and find merges that GitHub marks as closed."><link rel="canonical" href="https://machcone.taiwancapex.com/guide/merged-pull-requests"><meta property="og:title" content="How to list all your merged pull requests on GitHub"><meta property="og:description" content="One search shows every pull request you had merged in projects of others. How to export it, count it by project, get past the limit of 1,000, and find merges that GitHub marks as closed."><meta property="og:image" content="https://machcone.taiwancapex.com/brand/preview.png"><meta property="og:type" content="article"><meta property="og:url" content="https://machcone.taiwancapex.com/guide/merged-pull-requests"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="64x64" href="/brand/icon-64.png"><link rel="icon" type="image/svg+xml" sizes="any" href="/brand/tab.svg"><link rel="apple-touch-icon" href="/brand/icon-180.png"><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to list all your merged pull requests on GitHub", "description": "One search shows every pull request you had merged in projects of others. How to export it, count it by project, get past the limit of 1,000, and find merges that GitHub marks as closed.", "url": "https://machcone.taiwancapex.com/guide/merged-pull-requests", "image": "https://machcone.taiwancapex.com/brand/preview.png", "datePublished": "2026-12-30", "author": {"@type": "Organization", "name": "TaiwanCapex", "url": "https://taiwancapex.com/"}}</script><script type="module" src="/left.js"></script><script type="module" src="/feedback.js"></script></head>
+<body><header><a class="home" href="/"><picture><source srcset="/brand/logo-dark.svg" media="(prefers-color-scheme:dark)"><img src="/brand/logo.svg" alt="" width="40" height="40"></picture>Machcone</a><nav><a href="/guide">Guide</a></nav></header>
+<main class="text"><h1>How to list all your merged pull requests on GitHub</h1>
+<p>Put this in the search on <a href="https://github.com/pulls" rel="noopener">github.com/pulls</a> while you are signed in:</p>
+<pre><code>is:pr is:merged is:public author:@me -user:@me</code></pre>
+<p><code>author:@me</code> is you, and <code>-user:@me</code> leaves out your own repositories. For somebody else, write the username in both places. Without <code>is:public</code>, your list also has private repositories that you can read, so keep it in anything you share.</p>
+<h2>Narrow it down</h2>
+<ul><li>One year: add <code>merged:2025-01-01..2025-12-31</code></li>
+<li>One organization or project: add <code>org:NAME</code> or <code>repo:OWNER/PROJECT</code></li>
+<li>Leave out an organization of yours: add <code>-user:NAME</code> for each</li>
+<li>Reviews in place of authorship: <code>is:pr is:public reviewed-by:@me -author:@me</code></li></ul>
+<h2>Export the list</h2>
+<p>With the <a href="https://cli.github.com/" rel="noopener">GitHub CLI</a>, this writes the day, the address and the title of each, separated by tabs, which a spreadsheet can open. Replace NAME twice:</p>
+<pre><code>gh api -X GET search/issues --paginate -f per_page=100 \
+  -f q='is:pr is:merged is:public author:NAME -user:NAME' \
+  --jq '.items[] | [.pull_request.merged_at[:10], .html_url, .title] | @tsv' &gt; merged.tsv</code></pre>
+<p>And this counts them by project, the most first, on macOS and Linux:</p>
+<pre><code>cut -f2 merged.tsv | cut -d/ -f4,5 | sort | uniq -c | sort -rn</code></pre>
+<h2>More than 1,000</h2>
+<p>GitHub's search gives <a href="https://docs.github.com/en/rest/search/search" rel="noopener">at most 1,000 results</a>, although the total it reports is right. Run the export once for each year with a <code>merged:</code> range, and join the files.</p>
+<h2>Merged, but shown as closed</h2>
+<p>Some projects do not use GitHub's merge button. A program applies the change to the main branch and closes the pull request, and GitHub then does not count it as merged. PyTorch is the largest case we know: on 30 December 2026 it had 6,708 pull requests that GitHub calls merged, and 80,483 closed ones with the project's own label Merged.</p>
+<p>To find yours in such a project, look for closed ones and check the label or the last comment:</p>
+<pre><code>is:pr is:closed is:unmerged author:@me repo:pytorch/pytorch</code></pre>
+<p>Commits where you are only a co-author do not appear in any of these searches either, because the pull request belongs to whoever opened it.</p>
+<h2>What came of them</h2>
+<p>The list says what was merged, not who uses it now. <a href="/">Enter your username on Machcone</a> to see the same search as a map, with the packages that depend on each project. It has the same blind spot for pull requests that were closed. <a href="/guide">The main guide</a> has the steps by hand.</p>
+</main><footer><p><a href="/">Machcone</a> <a href="/guide">Guide</a> <a href="/privacy">Privacy and opting out</a></p><p>Made by <a href="https://github.com/taiwancapex" rel="me noopener">taiwancapex on GitHub</a>. The code is <a href="https://github.com/taiwancapex/machcone" rel="noopener">open source</a>.</p>
+<ul><li><a href="https://taiwancapex.com/" referrerpolicy="origin">TaiwanCapex</a> Who is building factories in Taiwan, from public records.</li><li><a href="https://nullcline.taiwancapex.com/" referrerpolicy="origin">Nullcline</a> Open problems for coding agents, with every answer checked by a computer.</li><li><a href="https://hindcast.taiwancapex.com/" referrerpolicy="origin">Hindcast</a> Dated tech predictions, checked against what happened.</li></ul></footer></body></html>

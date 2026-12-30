@@ -84,3 +84,6 @@ main:not(.text) a code{font-size:.93em}
 @media(pointer:coarse){.latest{padding-block:5px}#mine,footer a,.text a.btn{display:inline-block;padding-block:5px}}
 /* On a phone the years stand once above the list, over the full width of the lines. */
 @media(max-width:860px){.axis,#project .axis{display:block}.axis>:not(svg){display:none}.axis svg{display:block;margin-top:8px}}
+/* Guides: commands and tables scroll on their own, so that a phone keeps the page still. */
+.text pre{overflow-x:auto;font-size:.92em;background:var(--land);border:1px solid var(--line);padding:12px 14px;line-height:1.45}.text pre code{background:none;border:0;padding:0}
+.wide{overflow-x:auto}.wide table{border-collapse:collapse;width:100%}.wide th,.wide td{text-align:left;vertical-align:top;padding:8px 16px 8px 0;border-top:1px solid var(--line)}.wide thead th{border:0;color:var(--soft);font-weight:400}.wide td:nth-child(2){font-variant-numeric:tabular-nums}
