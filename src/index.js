@@ -23,7 +23,7 @@ const RULES = {
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
-  since: 1798632000000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
+  since: 1798643249121, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
 };
 class Pause extends Error { stop = true; }         // this alarm has used its calls; go on in the next one
 class Later extends Error { stop = true; constructor(until) { super("GitHub asked to wait"); this.until = until; } }
