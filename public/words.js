@@ -3,11 +3,15 @@ export const n = x => x.toLocaleString("en-US");
 export const s = (c, one, many = one + "s") => `${n(c)} ${c === 1 ? one : many}`;
 /** A Maven name without its group, where a name stands in a sentence or a picture. Lists show it whole. */
 export const label = k => k.system === "MAVEN" ? k.name.split(":")[1] : k.name;
+/** How many packages use one. A map without a source is from the time when deps.dev counted, users of users included, and every number was a lower bound. */
+export const usedBy = (total, name, source) => source ? `${s(total, "package names", "packages name")} ${name} as a dependency` : `at least ${s(total, "package depends", "packages depend")} on ${name}`;
+export const big = t => t[0].toUpperCase() + t.slice(1);
 export const top = p => p.packages[0], down = p => top(p)?.total || 0;
 export const measured = d => d.projects.filter(p => p.packages.length).sort((a, b) => down(b) - down(a));
 export function headline(d) {
   const shown = measured(d), who = d.name || d.login, lead = shown.find(p => !p.own) || shown[0];
   return !lead ? `${who} has no measurable downstream yet`
+    : d.source ? lead.own ? `${label(top(lead))}, which ${who} owns, is a dependency of ${s(down(lead), "package")}` : `${who} has ${s(lead.prs, "pull request")} in ${label(top(lead))}, a dependency of ${s(down(lead), "package")}`
     : lead.own ? `At least ${s(down(lead), "package")} build on ${label(top(lead))}, which ${who} owns` : `${who} has ${s(lead.prs, "pull request")} in ${label(top(lead))}, which at least ${s(down(lead), "package")} depend on`;
 }
 export const facts = d => d.merged ? `${s(d.merged, "public pull request")} merged into ${d.read < d.merged ? "more than " : ""}${s(d.repos, "project")} owned by others, and ${s(d.reviewed, "pull request")} reviewed there.`
@@ -25,7 +29,7 @@ export function targetFrom(text) {
 }
 export const projectTitle = d => { const c = d.people.length, who = s(c, "person has", "people have");
   return !c ? `No merged work by a person was found in ${d.repo}` : d.read < d.merged ? `${who} work among the latest ${n(d.read)} merges in ${d.repo}` : `${d.unnamed ? "At least " : ""}${who} merged work in ${d.repo}`; };
-export const projectFacts = d => { const k = d.packages[0]; return `${s(d.merged, "pull request")} merged${k ? `, and at least ${s(k.total, "package")} depend on ${label(k)}` : ""}.`; };
+export const projectFacts = d => { const k = d.packages[0]; return `${s(d.merged, "pull request")} merged${k ? `, and ${usedBy(k.total, label(k), d.source)}` : ""}.`; };
 const date = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** What the record of a package says in words: where it began, and how far it has moved since. */
 export function change(entries) {

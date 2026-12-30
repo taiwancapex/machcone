@@ -1,5 +1,5 @@
 import { el, titled, showTip, ECO, why } from "./app.js";
-import { label } from "./words.js";
+import { label, usedBy } from "./words.js";
 /** The logo's three shapes, as in brand/logo.svg, with their colours on a dark ground. */
 const LOGO = [["M 17.809 75.191 A 41.000 41.000 0 0 1 75.791 17.209 Z","#E4EEF0"],["M 81.238 23.962 A 40.500 40.500 0 0 1 23.962 81.238 L 30.114 75.086 A 31.800 31.800 0 0 0 75.086 30.114 Z","#E4EEF0"],["M 71.550 33.650 A 26.800 26.800 0 0 1 33.650 71.550 L 39.801 65.399 A 18.100 18.100 0 0 0 65.399 39.801 Z","#5B8DEF"]];
 /** Force-directed view: account, projects, their most used package with its downstream dots, and open issues. */
@@ -58,12 +58,12 @@ export function graph(d, unit) {
   const size = () => { const b = cv.getBoundingClientRect(); D = devicePixelRatio || 1; if (!b.width) return; W = b.width; H = b.height; cv.width = W * D; cv.height = H * D; if (!touched) fit(); ask(); };
   const world = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - W / 2 - view.x) / view.k, (e.clientY - b.top - H / 2 - view.y) / view.k]; };
   const hit = e => { const [x, y] = world(e); let best = null, bd = 1e9; for (const m of nodes) { const q = Math.hypot(m.x - x, m.y - y) - m.r; if (q < 8 / view.k && q < bd) { bd = q; best = m; } } return best; };
-  const say = m => m.kind === "me" ? m.name : m.kind === "repo" ? `${m.p.repo}: ${m.p.own ? "own project" : m.p.prs + " merged"}` : m.kind === "pack" ? `${m.k.name}: at least ${m.k.total.toLocaleString("en-US")} packages downstream` : m.o.title;
+  const say = m => m.kind === "me" ? m.name : m.kind === "repo" ? `${m.p.repo}: ${m.p.own ? "own project" : m.p.prs + " merged"}` : m.kind === "pack" ? `${m.k.name}: ${d.source ? "" : "at least "}${m.k.total.toLocaleString("en-US")} dependent packages` : m.o.title;
   const zoom = (f, cx = 0, cy = 0) => { touched = true; const k = Math.max(.15, Math.min(6, view.k * f)), q = k / view.k; view.x = cx - (cx - view.x) * q; view.y = cy - (cy - view.y) * q; view.k = k; ask(); };
   const open = m => { picked = m && m !== me ? m : null; card.hidden = !picked; if (!picked) return ask();
     const p = picked.p || d.projects.find(p => p.repo === picked.o.repo), k = p.packages[0], iss = d.openings.filter(o => o.repo === p.repo);
     card.replaceChildren(el("a", { href: "https://github.com/" + p.repo }, el("b", {}, p.repo)), el("p", {}, p.own ? "Own project" : `${p.prs} merged, ${p.first.slice(0, 4)} to ${p.last.slice(0, 4)}`), el("p", {}, el("a", { href: "/r/" + p.repo }, "All contributors")),
-      el("p", {}, k ? `At least ${k.total.toLocaleString("en-US")} packages depend on ${k.name} ${k.version} (${ECO[k.system]}), ${k.direct.toLocaleString("en-US")} of them directly.` : "No package found that can be counted."),
+      el("p", {}, k ? d.source ? `${usedBy(k.total, `${k.name} (${ECO[k.system]})`, d.source)}.` : `At least ${k.total.toLocaleString("en-US")} packages depend on ${k.name} ${k.version} (${ECO[k.system]}), ${k.direct.toLocaleString("en-US")} of them directly.` : "No package found that can be counted."),
       ...(p.merges.length ? [el("ul", {}, ...p.merges.slice(-4).reverse().map(m => el("li", {}, el("a", { href: m.url }, ...titled(m.title)))))] : []),
       ...iss.flatMap(o => [el("p", {}, el("a", { href: o.url, rel: "noopener nofollow" }, ...titled(o.title))), el("p", {}, why(o))])); ask(); };
   let from = null; const fingers = new Map();

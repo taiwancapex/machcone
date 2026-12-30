@@ -1,11 +1,11 @@
-// The whole Worker under `wrangler dev`, with a fake GitHub and a fake deps.dev.
+// The whole Worker under `wrangler dev`, with a fake GitHub, a fake deps.dev and a fake ecosyste.ms.
 import test, { before, after } from "node:test"; import assert from "node:assert/strict";
 import http from "node:http"; import { spawn, execSync } from "node:child_process"; import { DatabaseSync } from "node:sqlite"; import { mkdtempSync, readdirSync, rmSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import net from "node:net";
 import { visitor } from "../src/visitor.js"; import { apart } from "../src/count.js";
 const free = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let base, start, child, fake, dir, log = "";
-const seen = { gql: 0, deps: 0, most: 0, now: 0, auth: new Set() }, gists = {}, merged = {}, broken = new Set(); let nowBroken = false, limited = 0, hold = null, pace = 0; const came = {};
+const seen = { gql: 0, deps: 0, counts: 0, most: 0, now: 0, auth: new Set() }, gists = {}, merged = {}, broken = new Set(); let nowBroken = false, limited = 0, slow = 0, hold = null, pace = 0; const came = {};
 const id = l => [...l].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7);
 
 function gql(q, v) {
@@ -32,13 +32,14 @@ before(async () => {
       if (limited-- > 0) return end(403, { message: "API rate limit exceeded" }, { "retry-after": "2" });
       if (nowBroken && query.includes("mine:search")) return end(502, {});
       if (broken.has(variables.l)) return end(502, {}); if (variables.q?.includes("author:heavy ") && query.includes("additions")) { seen.heavy = (seen.heavy || 0) + 1; return end(502, {}); } const data = gql(query, variables); if (refused) { data.search.nodes.push(null); return end(200, { data, errors: [{ type: "FORBIDDEN" }] }); } return end(200, data.user === null ? { data, errors: [{ type: "NOT_FOUND" }] } : { data }); }
+    if (q.url === "/api/v1/packages/bulk_lookup") { seen.counts++; if (slow-- > 0) return end(429, {}, { "retry-after": "60" }); const { purls, compact } = JSON.parse(b); if (q.method !== "POST" || !compact || purls.length > 100) return end(400, {});
+      return end(200, purls.filter(p => !p.includes("unknown")).flatMap(p => { const name = decodeURIComponent(p.slice("pkg:npm/".length)); return [{ name, registry: { name: "npmjs.org" }, dependent_packages_count: 40 }, { name, registry: { name: "mirror.example" }, dependent_packages_count: 9 }]; })); }
     seen.deps++; if (q.url.includes("org%2Fweird") || q.url.includes("weird")) return end(400, {}); const name = q.url.match(/packages\/([^/]+)/)[1];
-    if (q.url.endsWith(":dependents")) return end(200, { dependentCount: 40, directDependentCount: 4 });
     if (q.url.includes("/versions/")) return end(200, { relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: `github.com/org/${name}` } }] });
     end(200, { versions: ["1.0.0", "2.0.0", "3.0.0"].map((version, i) => ({ versionKey: { version }, isDefault: i === 2, publishedAt: `202${i}` })) });
   }); });
   const fp = await free(), wp = await free(); await new Promise(r => fake.listen(fp, "127.0.0.1", r)); dir = mkdtempSync(path.join(os.tmpdir(), "machcone-")); base = `http://127.0.0.1:${wp}`;
-  start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", `SITES_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, detached: process.platform !== "win32", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
+  start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", `COUNTS_URL:http://127.0.0.1:${fp}`, "--var", `SITES_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, detached: process.platform !== "win32", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   child.stdout.on("data", c => log += c); child.stderr.on("data", c => log += c);
   for (let i = 0; i < 360; i++) { try { if ((await fetch(base + "/robots.txt")).ok) return; } catch {} await wait(500); } throw new Error("wrangler did not start\n" + log); };
   await start();
@@ -61,8 +62,8 @@ test("a map lists what waits and what the account links elsewhere, and does with
   await call("/api/map", { u: "hub" }, { ip: "198.51.100.60" }); const [c, d] = await done("hub"); assert.equal(c, 200); assert.deepEqual(d.waiting.yours.map(p => [p.title, p.why]), [["stuck", ["conflict"]]]); assert.deepEqual(d.places.sites.map(p => [p.site, p.facts, p.items[0].count]), [["Hugging Face", [[3, "model"]], 7]]);
   nowBroken = true; await call("/api/map", { u: "hub2" }, { ip: "198.51.100.60" }); const [e, f] = await done("hub2"); nowBroken = false; assert.equal(e, 200); assert.equal(f.waiting, null); assert.equal(f.projects.length, 1); });
 test("work beyond one alarm's calls goes on in the next, without asking twice", async () => {
-  const n = seen.deps; await call("/api/map", { u: "busy" }, { ip: "198.51.100.2" }); const [c, d] = await done("busy"); assert.equal(c, 200); assert.equal(d.projects.length, 40); assert.ok(d.projects.every(p => p.packages[0]?.total === 40));
-  assert.equal(seen.deps - n, 40 * 5); });
+  const n = seen.deps, k = seen.counts; await call("/api/map", { u: "busy" }, { ip: "198.51.100.2" }); const [c, d] = await done("busy"); assert.equal(c, 200); assert.equal(d.projects.length, 40); assert.ok(d.projects.every(p => p.packages[0]?.total === 40));
+  assert.equal(seen.deps - n, 40 * 2); assert.equal(seen.counts - k, 1); });
 test("the queue is served in order and tells the place", async () => {
   let go; hold = new Promise(r => go = r); const ip = "198.51.100.3"; await call("/api/map", { u: "q1" }, { ip }); await call("/api/map", { u: "q2" }, { ip }); const [c, d] = await call("/api/map", { u: "q3" }, { ip });
   assert.equal(c, 202); assert.equal(d.ahead, 2); hold = null; go(); assert.equal((await done("q3"))[0], 200); assert.equal((await look("q1"))[0], 200); });
@@ -100,7 +101,7 @@ test("a card and a link preview come from finished maps only, and never start on
   const text = async (p, ip = "192.0.2.10") => { const r = await fetch(base + p, { redirect: "manual", headers: { "cf-connecting-ip": ip } }); return [r.status, await r.text(), r.headers]; };
   const [c, svg, h] = await text("/card/Alice.svg"); assert.equal(c, 200); assert.match(h.get("content-type"), /svg/); assert.match(h.get("content-security-policy"), /sandbox/); assert.match(svg, />alice0</); assert.match(svg, />40</);
   assert.match((await text("/card/unseen.svg"))[1], /no map right now/); assert.match((await text("/u/unseen"))[1], /<title>Machcone: see which packages depend on your GitHub work<\/title>/); assert.equal((await look("unseen"))[1].missing, true);
-  const [, page, ph] = await text("/u/alice"); assert.match(page, /<title>alice has 1 pull request in alice0, which at least 40 packages depend on \| Machcone<\/title>/); assert.match(page, /og:title" content="alice has 1/); assert.match(page, /noindex/); assert.doesNotMatch(page, /canonical|ld\+json|og:url/); assert.match(ph.get("content-security-policy"), /script-src 'self'/);
+  const [, page, ph] = await text("/u/alice"); assert.match(page, /<title>alice has 1 pull request in alice0, a dependency of 40 packages \| Machcone<\/title>/); assert.match(page, /og:title" content="alice has 1/); assert.match(page, /noindex/); assert.doesNotMatch(page, /canonical|ld\+json|og:url/); assert.match(ph.get("content-security-policy"), /script-src 'self'/);
   for (const [from, to] of [["/Alice", "/u/Alice"], ["/@alice", "/u/alice"], ["/alice/project", "/r/alice/project"], ["/alice/", "/u/alice"], ["/alice/a%22b", "/u/alice"], ["/alice/project/pull/3/files?w=1", "/r/alice/project"], ["/https://github.com/alice/project/issues", "/r/alice/project"], ["/https://github.com/", "/"]]) { const [c, , h] = await text(from); assert.equal(c, 302, from); assert.equal(h.get("location"), base + to); }
   for (const p of ["/a.php", "/u", "/r", "/r/alice", "/api/none", "/a/b/c"]) assert.equal((await text(p))[0], 404, p); assert.equal((await text("/guide"))[0], 200);
   assert.equal((await text("/u/a%22b"))[0], 302); assert.equal((await text("/card/%3Csvg%3E.svg"))[0], 302); });
@@ -145,15 +146,15 @@ const project = r => call("/api/map?r=" + r, undefined, { ip: `203.1.${turn >> 8
 test("a project page lists people by latest merge, also for an organisation, and its link has a preview", async () => {
   const ip = "198.51.100.90"; assert.equal((await call("/api/map", { r: "org/lib" }, { ip }))[0], 202); const [c, d] = await made("Org/Lib"); assert.equal(c, 200); assert.deepEqual(d.people.map(p => [p.login, p.prs]), [["leaver", 1], ["member", 2]]); assert.deepEqual([d.bots, d.unnamed, d.packages[0].total, d.owner, d.prs], [1, 1, 40, undefined, undefined]);
   const page = await (await fetch(base + "/r/org/lib")).text(); assert.match(page, /<title>At least 2 people have merged work in org\/lib \| Machcone</); assert.match(page, /noindex/); assert.doesNotMatch(page, /canonical|og:url/);
-  const card = await (await fetch(base + "/card/Org/lib.svg", { headers: { "cf-connecting-ip": "192.0.2.13" } })).text(); assert.match(card, /At least 40 packages depend on lib/); assert.match(card, /At least 2 people have merged work here/); assert.match(await (await fetch(base + "/card/org/unseen.svg")).text(), /no page right now/); const line = await fetch(base + "/badge/Org/lib.svg"), drawn = await line.text(); assert.match(line.headers.get("content-type"), /svg/); assert.match(line.headers.get("content-security-policy"), /sandbox/); assert.match(drawn, />40\+ packages</); assert.match(await (await fetch(base + "/badge/org/unseen.svg")).text(), /no page yet/); assert.equal((await fetch(base + "/badge/org/a%22b.svg", { redirect: "manual" })).status, 302);
+  const card = await (await fetch(base + "/card/Org/lib.svg", { headers: { "cf-connecting-ip": "192.0.2.13" } })).text(); assert.match(card, /40 packages name lib as a dependency/); assert.match(card, /At least 2 people have merged work here/); assert.match(await (await fetch(base + "/card/org/unseen.svg")).text(), /no page right now/); const line = await fetch(base + "/badge/Org/lib.svg"), drawn = await line.text(); assert.match(line.headers.get("content-type"), /svg/); assert.match(line.headers.get("content-security-policy"), /sandbox/); assert.match(drawn, />40 packages</); assert.match(await (await fetch(base + "/badge/org/unseen.svg")).text(), /no page yet/); assert.equal((await fetch(base + "/badge/org/a%22b.svg", { redirect: "manual" })).status, 302);
   assert.equal((await project("org/unseen"))[0], 404);
   for (const r of ["none", "secret"]) { await call("/api/map", { r: "org/" + r }, { ip }); const [c, d] = await made("org/" + r); assert.equal(c, 404); assert.match(d.error, /no public project/); }
   assert.equal((await project("org"))[0], 400); assert.equal((await call("/api/map", { r: "org/.." }, { ip }))[0], 400); assert.equal((await call("/api/map", { r: "org/lib" }, { ip, headers: { origin: "https://evil.example" } }))[0], 403); });
 test("a finished map and a project page start a record that names no person", async () => {
   const ip = "198.51.100.95", record = (r, more = "") => fetch(`${base}/api/history?r=${r}${more}`, { headers: { "cf-connecting-ip": ip } });
-  await call("/api/map", { r: "org/kept" }, { ip }); await made("org/kept"); const r = await record("Org/Kept"), d = await r.json(); assert.equal(r.status, 200); assert.match(d.source, /CC BY 4\.0/); assert.deepEqual(d.packages.map(k => [k.system, k.name, k.entries.length, k.entries[0].total, k.entries[0].version]), [["NPM", "kept", 1, 40, "3.0.0"]]); assert.doesNotMatch(JSON.stringify(d), /member|leaver/);
+  await call("/api/map", { r: "org/kept" }, { ip }); await made("org/kept"); const r = await record("Org/Kept"), d = await r.json(); assert.equal(r.status, 200); assert.match(d.source, /ecosyste\.ms/); assert.match(d.licence, /CC BY-SA 4\.0/); assert.deepEqual(d.packages.map(k => [k.system, k.name, k.entries.length, k.entries[0].total, k.entries[0].source]), [["NPM", "kept", 1, 40, "ecosyste.ms"]]); assert.doesNotMatch(JSON.stringify(d), /member|leaver/);
   await call("/api/map", { u: "recmap" }, { ip }); await done("recmap"); assert.equal((await record("org/recmap0")).status, 200);
-  const t = await record("org/kept", "&format=csv"); assert.match(t.headers.get("content-type"), /csv/); assert.match(t.headers.get("content-disposition"), /machcone-org-kept\.csv/); assert.match(await t.text(), /"org\/kept",npm,"kept",\d{4}-\d\d-\d\d,40,4,"3\.0\.0"/);
+  const t = await record("org/kept", "&format=csv"); assert.match(t.headers.get("content-type"), /csv/); assert.match(t.headers.get("content-disposition"), /machcone-org-kept\.csv/); assert.match(await t.text(), /"org\/kept",npm,"kept",\d{4}-\d\d-\d\d,40,ecosyste\.ms,CC BY-SA 4\.0/);
   assert.equal((await record("org/none")).status, 404); assert.equal((await record("a%22b/c")).status, 400); });
 test("opting out takes a person off every project page and deletes the pages of their projects", async () => {
   const ip = "198.51.100.91"; await call("/api/map", { r: "leaver/own" }, { ip }); assert.equal((await made("leaver/own"))[0], 200);
@@ -196,3 +197,7 @@ test("after a change of what maps hold, the old map stays open and its successor
 test("a week later a followed package is counted again without a visitor", { timeout: 60000 }, async () => {
   let e; for (let i = 0; i < 100; i++, await wait(300)) { e = (await call("/api/history?r=org/kept", undefined, { ip: `203.2.0.${i}` }))[1].packages[0].entries; if (e.length > 1) break; }
   assert.equal(e.length, 2, log.slice(-800)); assert.deepEqual(e.map(x => x.total), [40, 40]); assert.equal(Date.parse(e[1].day) - Date.parse(e[0].day), 8 * 864e5); });
+// Last of all, because nothing is counted for minutes after it.
+test("a package without a count is left out, and a map waits when ecosyste.ms asks for it", async () => { const ip = "198.51.100.73";
+  await call("/api/map", { u: "unknown" }, { ip }); const [c, d] = await done("unknown"); assert.equal(c, 200); assert.deepEqual(d.projects[0].packages, []);
+  slow = 1; await call("/api/map", { u: "later" }, { ip }); let r; for (let i = 0; i < 40; i++, await wait(150)) { r = await look("later"); if (r[1].counting) break; } assert.equal(r[0], 202); assert.equal(r[1].counting, true); assert.equal(r[1].resting, false); });

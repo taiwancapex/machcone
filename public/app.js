@@ -34,7 +34,7 @@ async function load(u, after = 0) {
     if (code === 429) { await wait(15000); continue; } // many people behind one address
     if (code && code !== 202) return stop(d.error);
     if (code && !after) $("#meanwhile").hidden = false; // only once it is known that this takes a while
-    if (code) say(d.resting ? "GitHub's hourly limit is used up. This map goes on by itself; you can close the page and come back." : d.ahead ? `${s(d.ahead, "map")} ahead of this one. You can close the page and come back.` : `${d.say}. ${key === "r" ? "A new page takes up to a few minutes." : "A new map takes a few minutes."}`);
+    if (code) say(d.counting ? "The hourly limit for counting packages is used up. This map goes on by itself; you can close the page and come back." : d.resting ? "GitHub's hourly limit is used up. This map goes on by itself; you can close the page and come back." : d.ahead ? `${s(d.ahead, "map")} ahead of this one. You can close the page and come back.` : `${d.say}. ${key === "r" ? "A new page takes up to a few minutes." : "A new map takes a few minutes."}`);
     await wait(1000 * (d?.wait || 5));
   }
 }
@@ -65,7 +65,7 @@ function show(d) {
   const any = d.projects.length > 0; $("#graph").hidden = $(".bar").hidden = !any; $("#rivers").hidden = !shown.length;
   if (any) {
     const g = graph(d, unit);
-    $("#save").onclick = () => g.picture({ title: $("#title").textContent, facts: $("#facts").textContent, foot: `${used.length ? `One dot is ${s(unit, "package")}. ` : ""}GitHub and deps.dev, ${d.at.slice(0, 10)}` })
+    $("#save").onclick = () => g.picture({ title: $("#title").textContent, facts: $("#facts").textContent, foot: `${used.length ? `One dot is ${s(unit, "package")}. ` : ""}GitHub and ${d.source ? `${d.source} (CC BY-SA 4.0)` : "deps.dev"}, ${d.at.slice(0, 10)}` })
       .toBlob(b => { const url = URL.createObjectURL(b); el("a", { href: url, download: `${d.login}-machcone.png` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); });
     $("#copy").onclick = async e => { const b = e.currentTarget, link = home(d.login);
       try { await navigator.clipboard.writeText(link); b.textContent = "Link copied"; } catch { prompt("Copy this link", link); } setTimeout(() => b.textContent = "Copy link", 2000); };
@@ -74,14 +74,19 @@ function show(d) {
   openings(d);
   $("#tries").replaceChildren(...problemsFor(d).map(p => el("li", {}, el("span", {}, p.language || "Quick to try"), problem(p))));
   $("#notes").replaceChildren(...[
-    "Downstream means packages that depend on the project, directly or through other packages, as resolved by deps.dev. It describes the project, not the size of one person's share in it.",
-    "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
-    "A package counts only if the project's own manifest names it and its registry page links back. For Maven the group is what has to fit, and since builds there name exact versions, those counts are especially low. Applications, documentation and Go modules have no count here, which does not make them small.",
+    ...(d.source ? COUNTED : ["Downstream means packages that depend on the project, directly or through other packages, as resolved by deps.dev."]), "The counts describe the project, not the size of one person's share in it.",
+    d.source ? "Each count is for the project's most used package. Counts overlap between projects, so they are never added up." : "Counts are lower bounds. Each is the most depended-on version among recent release lines of the project's most used package. They overlap between projects, so they are never added up. The counted version can be older than some of the merged work shown.",
+    "A package counts only if the project's own manifest names it and its registry page links back. For Maven the group is what has to fit. Applications, documentation and Go modules have no count here, which does not make them small.",
     d.cut ? "This account touches so many packages that some were left out." : "", d.read < d.merged ? `Only the latest ${n(d.read)} of ${n(d.merged)} merged pull requests were read.` : "", d.repos > given.length ? `${given.length} of ${n(d.repos)} projects were measured: those with the most merged work and those with the most stars.` : "",
-    `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub${d.places?.sites.length ? `, ${d.places.sites.map(p => p.site).join(", ")}` : ""} and deps.dev.`].filter(Boolean).map(t => el("li", {}, t)));
+    `Read on ${new Date(d.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} from GitHub${d.places?.sites.length ? `, ${d.places.sites.map(p => p.site).join(", ")}` : ""} and ${d.source || "deps.dev"}.`].filter(Boolean).map(t => el("li", {}, ...[t].flat())));
   places(d.places); jump(d); age(d);
   $("#mine").href = "/privacy?u=" + encodeURIComponent(d.login);
 }
+
+const licence = "https://creativecommons.org/licenses/by-sa/4.0/";
+/** What a count is and where it comes from. Maps and project pages show both; the second is also what the licence of the data asks for. */
+export const COUNTED = ["Downstream means packages that name the project's package directly as a dependency, for development too, in any of their releases. Some may have dropped it since. Packages that need it only through others are not counted.",
+  ["Package counts are from ", el("a", { href: "https://packages.ecosyste.ms/", rel: "noopener" }, "ecosyste.ms"), " under ", el("a", { href: licence, rel: "noopener license" }, "CC BY-SA 4.0"), ". Machcone used deps.dev before. That site also followed dependencies through other packages, counted each version apart, and stopped on 14 December 2026 to do so for new versions. Numbers from before the change cannot be compared with these."]];
 
 /** The card for a README, behind its button. `p` is the prefix of the ids: nothing on a map, "p" on a project's page, which has a one-line badge too. */
 export function readme(p, pic, alt, to, line) { const box = $(`#${p}readme`), add = $(`#${p}add`), code = src => `[![${alt}](${src})](${to})`;

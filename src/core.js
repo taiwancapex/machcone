@@ -3,11 +3,13 @@
 //   net.site(url, pick) -> the same for other sites that may fail; null then
 //   A last argument `true` to gql marks a question the map can do without: its answer may be null.
 //   "soft" in its place also gives null when GitHub cannot answer, instead of trying the whole map again.
+//   net.counts(packages) -> how many packages name each as a dependency, null where that is unknown
 //   net.allow(id) -> false for an account that asked not to be mapped
 // `pick` keeps only what is needed, because the Worker stores every answer until the map is done. The same calls
 // must always come in the same words: the Worker runs collect() again from the start and answers from that store.
 import { fits, usedPackages, mostUsed } from "./uses.js";
 import { mavenNames, pomOf } from "./maven.js";
+import { SOURCE } from "./counts.js";
 import { readNow, placesOf } from "./now.js";
 export const LIMITS = { prs: 1000, projects: 40, own: 10, packages: 25, openings: 12, repos: 30, uses: 60 };
 const DEPS = "https://api.deps.dev/v3alpha";
@@ -54,63 +56,31 @@ export function manifestNames(files, repoName) {
   return out;
 }
 
-/** lines: the newest version of each of the latest six release lines (1.x, 2.x, but 0.1.x, 0.2.x), the default one first. older: up to 30 versions before the default one, newest first. */
-const line = v => v.split(".").slice(0, v.startsWith("0.") ? 2 : 1).join(".");
-// Maven builds name exact versions, so dependents spread over many of them, and stable ones may end in a word.
-const STABLE = { MAVEN: /^\d+(\.\d+)*([.-](Final|RELEASE|GA|jre))?$/ };
-export function versionsToMeasure(versions, system) {
-  const def = versions.find(v => v.isDefault), seen = new Set(), out = [];
-  if (def) { out.push(def.versionKey.version); seen.add(line(def.versionKey.version)); }
-  const stable = versions.filter(v => (STABLE[system] || /^\d+(\.\d+)*$/).test(v.versionKey.version) && v.publishedAt)
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
-  for (const v of stable) {
-    const major = line(v.versionKey.version);
-    if (out.length < (system === "MAVEN" ? 3 : 6) && !seen.has(major)) { seen.add(major); out.push(v.versionKey.version); }
-  }
-  const from = def && stable.findIndex(v => v.versionKey.version === def.versionKey.version);
-  return { lines: out, older: stable.slice(from >= 0 ? from + 1 : 0).map(v => v.versionKey.version).filter(v => !out.includes(v)).slice(0, 30) };
-}
+/** The version whose registry data is read: the default one, else the latest published. */
+export const versionToRead = versions => (versions.find(v => v.isDefault) || [...versions].sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""))[0])?.versionKey.version || null;
 
-/** The versions to measure and the GitHub repositories that the registry page names. Answers are kept by address, so everybody asks through here. */
-async function lookUp({ system, name }, net) {
+/** The GitHub repositories that the registry page of a package names. Null when deps.dev does not know the package. */
+async function linksOf({ system, name }, net) {
   const base = `${DEPS}/systems/${system}/packages/${encodeURIComponent(name)}`;
-  // Answers are kept by address; "#2" keeps this one apart from the plain lists that were stored before 27 December 2026. It is never sent.
-  const { lines: picks, older } = await net.json(base + "#2", j => versionsToMeasure(j.versions || [], system)) || {}; if (!picks?.length) return null;
-  const links = await net.json(`${base}/versions/${encodeURIComponent(picks[0])}`, v => (v.relatedProjects || []).filter(p => p.relationType === "SOURCE_REPO")
+  // Answers are kept by address; "#3" keeps this one apart from what other versions of this file stored. It is never sent.
+  const version = await net.json(base + "#3", j => versionToRead(j.versions || [])); if (!version) return null;
+  return await net.json(`${base}/versions/${encodeURIComponent(version)}`, v => (v.relatedProjects || []).filter(p => p.relationType === "SOURCE_REPO")
     .map(p => p.projectKey?.id || "").filter(id => /^github\.com\/[\w.-]+\/[\w.-]+$/.test(id)).map(id => id.slice(11))) || [];
-  return { base, picks, older, links };
 }
-const FEW = 50;
-/** With `last`, the version that was counted last time is asked for as well, so that two counts of one package can be compared. */
-async function measure({ system, name }, repo, net, last) {
-  const found = await lookUp({ system, name }, net); if (!found) return null; const { base, picks, older, links } = found;
-  const same = r => r?.toLowerCase() === repo.toLowerCase();
-  if (!links.some(same)) {
-    // The registry may still name the repository as it was called before it moved; GitHub follows the move.
-    let moved = false;
-    for (const l of new Set(links.slice(0, 2))) { const [o, n] = l.split("/");
-      moved ||= same(await net.gql("query($o:String!,$n:String!){repository(owner:$o,name:$n){nameWithOwner}}", { o, n }, d => d.repository?.nameWithOwner || null, true)); }
-    if (!moved) return null;
-  }
-  const known = new Set(); let best = null, first; // null when deps.dev has nothing about a version, which is usual for one of the last days
-  const ask = async (version, extra) => { const d = await net.json(`${base}/versions/${encodeURIComponent(version)}:dependents`, j => [j.dependentCount || 0, j.directDependentCount || 0], extra);
-    // Versions share dependents, so the largest one is a safe lower bound and a sum would not be.
-    if (d) known.add(version);
-    if (d && (!best || d[0] > best.total)) best = { total: d[0], direct: d[1], version }; return d; };
-  for (const version of picks) { const d = await ask(version); if (version === picks[0]) first = d; }
-  if (last && !picks.includes(last)) await ask(last);
-  // deps.dev counts a release line at one version, often not the newest: serde 1.0.230 had 0 and 1.0.210 had 72,510. So go back from a silent newest
-  // version, far only if other lines show that the package is used, since every step is a request.
-  const goBack = async () => { if (system === "MAVEN") { for (const version of older.slice(0, 10)) await ask(version, true); return; }
-    const used = best?.total >= 2 * FEW;
-    if (!first || first[0] < FEW) for (const version of older.slice(0, used ? 30 : first ? 0 : 8)) { const d = await ask(version, true); if (d && (d[0] >= FEW || !used)) break; } };
-  return { goBack, answered: v => known.has(v), get: () => best && { system, name, ...best } };
+/** Whether the registry page of a package leads to this repository. */
+async function linksBack(k, repo, net) {
+  const links = await linksOf(k, net) || [], is = r => r?.toLowerCase() === repo.toLowerCase(); if (links.some(is)) return true;
+  // The registry may still name the repository as it was called before it moved; GitHub follows the move.
+  for (const l of new Set(links.slice(0, 2))) { const [o, n] = l.split("/");
+    if (is(await net.gql("query($o:String!,$n:String!){repository(owner:$o,name:$n){nameWithOwner}}", { o, n }, d => d.repository?.nameWithOwner || null, true))) return true; }
+  return false;
 }
 
-/** Counts one package of the record again. Null when the registry no longer links to the project, or when the count would be lower only because the version of last time has no answer. */
-export async function recount({ system, name, version, total }, repo, net) {
-  const m = await measure({ system, name }, repo, net, version); if (!m) return null; await m.goBack();
-  const now = m.get(); return now && (m.answered(version) || now.total >= total) ? now : null;
+/** Counts packages of the record again. The answers are in the order of `list`, null where the registry no longer leads to the project or nothing is known now. */
+export async function recount(list, net) {
+  const ok = await pool(list, 3, async k => { try { return await linksBack(k, k.repo, net); } catch (e) { if (e.stop) throw e; return false; } });
+  const left = list.filter((_, i) => ok[i]), totals = await net.counts(left, true);
+  return list.map(k => { const i = left.indexOf(k); return i < 0 || totals[i] === null ? null : { system: k.system, name: k.name, total: totals[i] }; });
 }
 
 const JVM = `pom:object(expression:"HEAD:pom.xml"){...B} props:object(expression:"HEAD:gradle.properties"){...B} gradle:object(expression:"HEAD:build.gradle"){...B} kts:object(expression:"HEAD:build.gradle.kts"){...B}`;
@@ -144,12 +114,12 @@ export async function packagesOf(repos, net, most = LIMITS.packages) {
     }
     if (Object.keys(o.jvm).length) { const listed = await net.json(`${DEPS}/projects/${encodeURIComponent("github.com/" + r)}:packageversions`, j => { const c = new Map(); for (const v of j.versions || []) if (v.versionKey?.system === "MAVEN") c.set(v.versionKey.name, (c.get(v.versionKey.name) || 0) + 1); return [...c].slice(0, 200); }) || [];
       names.unshift(...mavenNames(o.jvm, r, listed, most > LIMITS.packages ? 8 : 3)); }
-    names = names.slice(0, most);
-    out.set(r, (await pool(names, 4, n => measure(n, r, net))).filter(Boolean));
+    names = names.slice(0, most); const ok = await pool(names, 4, n => linksBack(n, r, net));
+    out.set(r, names.filter((_, i) => ok[i]));
   });
-  // Going back comes last and only while requests are to spare: it must not cost another package its count.
-  await pool([...out.values()].flat(), 4, m => m.goBack());
-  for (const [r, list] of out) out.set(r, list.map(m => m.get()).filter(Boolean).sort((a, b) => b.total - a.total));
+  // All packages are counted with one question, or a few, since the hourly number of questions is small.
+  const all = [...out.values()].flat(), totals = await net.counts(all), total = new Map(all.map((k, i) => [k, totals[i]]));
+  for (const [r, list] of out) out.set(r, list.filter(k => total.get(k) !== null).map(({ system, name }, i, l) => ({ system, name, total: total.get(l[i]) })).sort((a, b) => b.total - a.total));
   return out;
 }
 
@@ -189,7 +159,7 @@ async function wantedIn(login, given, net, say) {
   // Packages of the account's own would take the places of those that somebody else keeps up.
   const mine = new Set(repos.flatMap(r => r.names).map(same)), listed = repos.map(r => ({ repo: r.repo, uses: r.uses.filter(u => !mine.has(same(u.name))) })).filter(r => r.uses.length);
   const named = mostUsed(listed, Infinity), packages = named.slice(0, LIMITS.uses), out = { repos: listed.length, named: named.length, packages: packages.length, lost: 0, openings: [], quiet: [] }; if (!packages.length) return out;
-  const homes = await pool(packages, 4, async p => (await lookUp(p, net))?.links[0]);
+  const homes = await pool(packages, 4, async p => (await linksOf(p, net))?.[0]);
   // The registry may name a repository as it was called before it moved; GitHub follows the move.
   const asked = [...new Set(homes.filter(Boolean))], real = asked.length ? await net.gql(`query{${asked.map((r, k) => { const [o, n] = r.split("/"); return `r${k}:repository(owner:${JSON.stringify(o)},name:${JSON.stringify(n)}){nameWithOwner isArchived isPrivate}`; }).join(" ")}}`, {},
     d => asked.map((_, k) => { const r = d[`r${k}`]; return r && !r.isArchived && !r.isPrivate ? r.nameWithOwner : null; }), true) || [] : [];
@@ -268,6 +238,6 @@ export async function collect(login, net, say = () => {}) {
   say("Looking for open work");
   const openings = await openingsIn(projects, head.user.login, net);
   const found = await wantedIn(head.user.login, projects, net, say), wanted = net.cut ? null : found; // past the limit answers are missing, and "nothing found" would be wrong
-  return { id: head.user.databaseId, login: head.user.login, name: head.user.name, avatar: head.user.avatarUrl, at: new Date().toISOString(),
+  return { source: SOURCE, id: head.user.databaseId, login: head.user.login, name: head.user.name, avatar: head.user.avatarUrl, at: new Date().toISOString(),
     merged: total, read: prs.length, reviewed: head.reviewed.issueCount, repos: groups.length, projects, openings, wanted, waiting: now?.waiting || null, places };
 }

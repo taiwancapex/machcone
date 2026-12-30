@@ -1,5 +1,5 @@
 // Collects who contributed to one public repository and which packages depend on it. Same rules for `net` as in core.js.
-import { packagesOf } from "./core.js";
+import { packagesOf } from "./core.js"; import { SOURCE } from "./counts.js";
 export const MOST = { prs: 1000, packages: 40 };
 
 /** Everybody whose pull requests were merged, the latest merge first. `unnamed` counts merges by deleted accounts and by those that asked not to be shown. */
@@ -28,6 +28,6 @@ export async function collectProject(key, net, say = () => {}) {
   } while (after && prs.length < MOST.prs);
   say("Measuring who depends on it");
   const packages = (await packagesOf([r.nameWithOwner], net, MOST.packages)).get(r.nameWithOwner) || [];
-  return { owner: r.owner.databaseId || null, repo: r.nameWithOwner, about: r.description, avatar: r.owner.avatarUrl, stars: r.stargazerCount, archived: r.isArchived, language: r.primaryLanguage?.name || null,
+  return { source: SOURCE, owner: r.owner.databaseId || null, repo: r.nameWithOwner, about: r.description, avatar: r.owner.avatarUrl, stars: r.stargazerCount, archived: r.isArchived, language: r.primaryLanguage?.name || null,
     at: new Date().toISOString(), merged: r.pullRequests.totalCount, read: prs.length, prs, packages };
 }

@@ -1,5 +1,5 @@
 // The picture for a README. It is made from a finished map only: asking for a card never starts new work for a stranger's name.
-import { unitFor, n, s } from "../public/words.js";
+import { unitFor, usedBy, big, n, s } from "../public/words.js";
 const esc = t => String(t).replace(/[^\x09\x20-\ud7ff\ue000-\ufffd]|[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c] || "");
 const cut = (t, most) => { const c = [...String(t)]; return c.length > most ? c.slice(0, most - 1).join("") + "…" : c.join(""); };
 const LIGHT = "--bg:#F8FAFA;--ink:#122C38;--soft:#4C6570;--line:#C3D0D4;--mark:#0B2545;--wave:#1D4ED8;--NPM:#1F5FB8;--PYPI:#B87A00;--CARGO:#B8326F;--MAVEN:#286400";
@@ -12,7 +12,7 @@ const frame = (H, theme, label, inside) => `<svg xmlns="http://www.w3.org/2000/s
 
 /** The card of a project: who builds on it and how many people had work merged there. */
 export function projectCard(d, theme) {
-  const title = !d ? "Who builds this project" : d.top ? `At least ${s(d.top.total, "package")} ${d.top.total === 1 ? "depends" : "depend"} on ${d.top.name}` : d.repo;
+  const title = !d ? "Who builds this project" : d.top ? big(usedBy(d.top.total, d.top.name, d.source)) : d.repo;
   const line = !d ? "This project has no page right now" : `${d.least ? "At least " : ""}${s(d.people, "person has", "people have")} merged work here`, fits = cut(title, 48);
   return frame(76, theme, `${title}. ${line}.`, text(20, 34, "title", fits, [...fits].length > 38 ? ' style="font-size:16px"' : "") + text(20, 58, "soft", line));
 }
@@ -20,8 +20,8 @@ export function projectCard(d, theme) {
 const wide = t => [...t].reduce((w, c) => w + (/[\d]/.test(c) ? 7 : /[ ,.il]/.test(c) ? 4 : /[mw+]/.test(c) ? 9.4 : 6.7), 0);
 /** One line for the badges of a README: packages that depend on the project, else the people whose work it merged. textLength keeps the words inside in every font. */
 export function badge(d) {
-  const [left, right] = !d ? ["Machcone", "no page yet"] : d.top?.total ? ["used by", `${n(d.top.total)}+ package${d.top.total === 1 ? "" : "s"}`] : ["merged work", `${n(d.people)}${d.least ? "+" : ""} ${d.people === 1 ? "person" : "people"}`];
-  const a = Math.round(wide(left)), b = Math.round(wide(right)), split = a + 30, W = split + b + 14, say = !d ? "Machcone has no page of this project yet" : d.top?.total ? `At least ${s(d.top.total, "package")} ${d.top.total === 1 ? "depends" : "depend"} on ${d.top.name}` : `${d.least ? "At least " : ""}${s(d.people, "person has", "people have")} merged work here`;
+  const [left, right] = !d ? ["Machcone", "no page yet"] : d.top?.total ? ["used by", `${n(d.top.total)}${d.source ? "" : "+"} package${d.top.total === 1 ? "" : "s"}`] : ["merged work", `${n(d.people)}${d.least ? "+" : ""} ${d.people === 1 ? "person" : "people"}`];
+  const a = Math.round(wide(left)), b = Math.round(wide(right)), split = a + 30, W = split + b + 14, say = !d ? "Machcone has no page of this project yet" : d.top?.total ? big(usedBy(d.top.total, d.top.name, d.source)) : `${d.least ? "At least " : ""}${s(d.people, "person has", "people have")} merged work here`;
   const words = (x, len, t) => `<text x="${x}" y="14" textLength="${len}">${esc(t)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="20" viewBox="0 0 ${W} 20" role="img" aria-label="${esc(say)}"><title>${esc(say)}</title><style>text{font:11px Verdana,"DejaVu Sans",Geneva,sans-serif;fill:#fff}</style><clipPath id="c"><rect width="${W}" height="20" rx="3"/></clipPath><g clip-path="url(#c)"><path fill="#33454E" d="M0 0h${split}v20H0z"/><path fill="#1D4ED8" d="M${split} 0h${W - split}v20h-${W - split}z"/></g><g transform="translate(5 2.5) scale(.15)" fill="#fff">${LOGO.map(([, p]) => `<path d="${p}"/>`).join("")}</g>${words(23, a, left)}${words(split + 7, b, right)}</svg>`;
 }
@@ -33,6 +33,6 @@ export function card(brief, theme) {
   const body = rows.map((r, i) => { const y = 112 + i * 26, dots = Math.round(r.total / unit); let d = "";
     for (let k = 0; k < dots; k++) d += `M${190 + Math.floor(k / 3) * 5} ${y - 9 + (k % 3) * 5}h.01`;
     return text(20, y, "name", cut(r.name, 22)) + (dots ? `<path d="${d}" stroke="var(--${r.system})" stroke-width="3.6" stroke-linecap="round"/>` : `<circle cx="190" cy="${y - 4}" r="1.8" fill="none" stroke="var(--${r.system})"/>`) + text(W - 20, y, "count", n(r.total), ' text-anchor="end"'); }).join("");
-  const foot = rows.length ? text(20, H - 16, "soft small", `At least this many packages depend on projects ${cut(brief.login, 39)} worked on`) : "";
-  return frame(H, theme, `${title}: ${line}. ${rows.map(r => `${r.name}, at least ${n(r.total)} dependent packages`).join("; ")}`, text(20, 38, "title", title) + text(20, 62, "soft", line) + `<path d="M20 80H${W - 20}" stroke="var(--line)"/>` + body + foot);
+  const foot = rows.length ? text(20, H - 16, "soft small", brief.source ? `Packages that name what ${cut(brief.login, 39)} worked on` : `At least this many packages depend on projects ${cut(brief.login, 39)} worked on`) : "";
+  return frame(H, theme, `${title}: ${line}. ${rows.map(r => `${r.name}, ${brief.source ? "" : "at least "}${n(r.total)} dependent packages`).join("; ")}`, text(20, 38, "title", title) + text(20, 62, "soft", line) + `<path d="M20 80H${W - 20}" stroke="var(--line)"/>` + body + foot);
 }

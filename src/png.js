@@ -64,6 +64,6 @@ export async function picture(brief) {
     say(text, "ink", fit(text, r.name, 330), LEFT, y); say(text, "ink", count, RIGHT - width(text, count), y);
     for (let k = 0; k < Math.round(r.total / unit); k++) { const cx = 440 + Math.floor(k / 3) * 12, cy = y - 21 + k % 3 * 11;
       for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const l = Math.round(Math.min(1, Math.max(0, 4.6 - Math.hypot(dx, dy))) * (LEVELS - 1)); if (l) rows[(cy + dy) * (WIDTH + 1) + 1 + cx + dx] = from + l; } } });
-  if (top.length) say(text, "soft", fit(text, `Packages that depend on each, at least. One dot: ${n(unit)}.`, RIGHT - LEFT), LEFT, 598);
+  if (top.length) say(text, "soft", fit(text, `${brief.source ? "Packages that name each as a dependency" : "Packages that depend on each, at least"}. One dot: ${n(unit)}.`, RIGHT - LEFT), LEFT, 598);
   return png(rows);
 }

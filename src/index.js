@@ -2,6 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { collect, recount, mergedWork, pathFrom, validLogin, validRepo } from "./core.js";
 import { collectProject, peopleIn } from "./project.js";
+import { SOURCE, LICENCE, LICENCE_URL, BATCH, idOf, purlOf, countsIn } from "./counts.js";
 import { TABLES, INDEX, RECORD, note, due, nextDue, putOff, erase, recordOf, csv } from "./record.js";
 import { visitor, network } from "./visitor.js";
 import { card, projectCard, badge } from "./card.js";
@@ -16,14 +17,16 @@ const RULES = {
   together: 3,          // maps made side by side; they share the calls of one alarm, and most of a map is waiting for GitHub
   perJob: 800,          // package questions per map; what is left after that is not counted, and the map says so
   recount: 5 * MIN, recountCalls: 20, // the weekly count of the record: one small step in this time, and only while nobody waits for a map
-  spare: 600,           // from here on no more questions that only improve a count: finding issues to help with needs the rest
+  counts: 240, recountCounts: 120, // questions to ecosyste.ms in an hour, which allows 300 to an address; the record leaves the rest to visitors
+  recountPackages: 8,   // packages in one step of the weekly count
   rounds: 6,            // alarms before a long map lets the next one go first
   queue: 200, perHour: 10, perDay: 15, perNetwork: 25, checksPerHour: 10, renew: 10 * MIN,
   fresh: DAY, cardAge: 7 * DAY, cardQueue: 20, keep: 30 * DAY, deps: 3 * DAY, failed: 10 * MIN, tries: 5, value: 1_800_000, countDays: 400, countMost: 5000, answer: 16_000_000,
-  since: 1798361454000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
+  since: 1798632000000, // a map made before this is shown as an old one while a new one is made: move it when a map gets a new part
 };
-class Pause extends Error {}                       // this alarm has used its calls; go on in the next one
-class Later extends Error { constructor(until) { super("GitHub asked to wait"); this.until = until; } }
+class Pause extends Error { stop = true; }         // this alarm has used its calls; go on in the next one
+class Later extends Error { stop = true; constructor(until) { super("GitHub asked to wait"); this.until = until; } }
+class Wait extends Error { stop = true; constructor(until) { super("ecosyste.ms has to wait"); this.until = until; } }
 class TooLarge extends Error {}
 class Busy extends Error {}                        // GitHub gave up on this question
 
@@ -78,7 +81,7 @@ export class Desk extends DurableObject {
     const job = this.one("SELECT * FROM jobs WHERE login=?", key);
     if (job?.code && job.at > now - RULES.failed) return says(job.code, job.error);
     if (job && !job.code) { const ahead = Math.max(0, this.waiting().indexOf(key)), resting = this.resting() > now;
-      return { code: 202, body: JSON.stringify({ ahead, say: ahead ? null : job.say, resting, wait: resting ? 60 : Math.min(60, 3 + ahead * 6) }) }; }
+      return { code: 202, body: JSON.stringify({ ahead, say: ahead ? null : job.say, resting, counting: job.ready > now + 2 * MIN, wait: resting || job.ready > now + 2 * MIN ? 60 : Math.min(60, 3 + ahead * 6) }) }; }
     return says(404, "No map yet.", { missing: true });
   }
 
@@ -97,7 +100,7 @@ export class Desk extends DurableObject {
   /** The few words of a project's finished page for its card, which keeps that page up to date like the card of an account. */
   async projectBrief(repo) { const key = repo.toLowerCase(), is = this.look(key), d = is.code === 200 && JSON.parse(is.body); if (!d) return null;
     if (Date.parse(d.at) < Date.now() - RULES.cardAge && this.waiting().length < RULES.cardQueue && !this.one("SELECT 1 FROM jobs WHERE login=?", key)) { this.enqueue(key); await this.plan(); }
-    return { repo: d.repo, people: d.people.length, least: d.read < d.merged || d.unnamed > 0, top: d.packages[0] ? { name: label(d.packages[0]), system: d.packages[0].system, total: d.packages[0].total } : null }; }
+    return { source: d.source, repo: d.repo, people: d.people.length, least: d.read < d.merged || d.unnamed > 0, top: d.packages[0] ? { name: label(d.packages[0]), system: d.packages[0].system, total: d.packages[0].total } : null }; }
   enqueue(key) { const n = +(this.meta("n") || 0) + 1; this.meta("n", n);
     this.jobs("INSERT OR REPLACE INTO jobs(login,n,turn,at,say) VALUES(?,?,(SELECT COALESCE(MAX(turn),0)+1 FROM jobs),?,'Starting')", key, n, Date.now()); }
 
@@ -191,7 +194,7 @@ export class Desk extends DurableObject {
 
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + 5 * MIN); // if this run is cut off
-    if (Date.now() - +(this.meta("tidied") || 0) > HOUR / 2) { this.tidy(); this.seed(); this.examples(); this.meta("tidied", Date.now()); }
+    if (Date.now() - +(this.meta("tidied") || 0) > HOUR / 2) { this.tidy(); this.examples(); this.meta("tidied", Date.now()); }
     const now = Date.now(), jobs = this.resting() > now ? [] : this.sql.exec("SELECT * FROM jobs WHERE code IS NULL AND ready<=? ORDER BY turn LIMIT ?", now, RULES.together).toArray();
     const ends = await Promise.allSettled(jobs.map(job => this.work(job, Math.floor(RULES.calls / jobs.length)))), broke = ends.find(e => e.status === "rejected"); if (broke) throw broke.reason;
     if (!this.waiting().length && Date.now() - +(this.meta("recounted") || 0) >= RULES.recount) await this.recount();
@@ -199,33 +202,28 @@ export class Desk extends DurableObject {
   }
 
   /** Adds to the record what a finished map or page found, for projects whose owner did not opt out. */
-  write(repo, packages, at, again) { return this.blocked(repo.toLowerCase()) ? 0 : note(this.sql, repo, packages, at, again); }
-  /** Maps from before there was a record start it, a few at a time. */
-  seed() { for (const [table, key] of [["maps", "login"], ["projects", "repo"]]) { const from = this.meta("seeded-" + table) || ""; if (from === "done") continue;
-    const rows = this.sql.exec(`SELECT ${key} k, at FROM ${table} WHERE ${key}>? ORDER BY ${key} LIMIT 25`, from).toArray();
-    for (const r of rows) { const d = parse(this.one(`SELECT body FROM ${table} WHERE ${key}=?`, r.k).body); for (const p of d?.projects || (d ? [d] : [])) this.write(p.repo, p.packages || [], r.at); }
-    this.meta("seeded-" + table, rows.length < 25 ? "done" : rows.at(-1).k); } }
-  /** One step of the weekly count. Answers are kept by address, so a package that needs more calls than one step has goes on in the next. */
+  write(repo, packages, at) { return this.blocked(repo.toLowerCase()) ? 0 : note(this.sql, repo, packages, at); }
+  /** One step of the weekly count. Answers of registries are kept by address, so a step that needs more calls than it has goes on in the next. */
   async recount() {
-    this.meta("recounted", Date.now()); const net = this.net("#record", () => true, 0, RULES.recountCalls);
-    for (const k of due(this.sql, Date.now(), 10)) {
-      if (this.waiting().length) return; // somebody has asked for a map
-      try { const found = await recount(k, k.repo, net); putOff(this.sql, k, Date.now() + (found ? RECORD.week : RECORD.later)); if (found && this.write(k.repo, [found], Date.now(), true)) this.count("recorded"); }
-      catch (e) { if (e instanceof Later) this.meta("rest", Math.min(e.until, Date.now() + HOUR)); if (e instanceof Pause || e instanceof Later) return; console.error("recount failed", e.message); putOff(this.sql, k, Date.now() + RECORD.later); }
-    }
+    this.meta("recounted", Date.now()); const list = due(this.sql, Date.now(), RULES.recountPackages); if (!list.length) return;
+    const net = this.net("#record", () => true, 0, RULES.recountCalls);
+    try { const found = await recount(list, net);
+      list.forEach((k, i) => { putOff(this.sql, k, Date.now() + (found[i] ? RECORD.week : RECORD.later)); if (found[i] && this.write(k.repo, [found[i]], Date.now())) this.count("recorded"); }); }
+    catch (e) { net.stopped = true; await Promise.allSettled(net.open); if (e instanceof Later) this.meta("rest", Math.min(e.until, Date.now() + HOUR)); if (e.stop) return;
+      console.error("recount failed", e.message); for (const k of list) putOff(this.sql, k, Date.now() + RECORD.later); }
     this.sql.exec("DELETE FROM memo WHERE login='#record'");
   }
   /** The record of one project, for its page and for anybody who wants the numbers. */
   history(repo, table = false) {
     if (this.blocked(repo.toLowerCase())) return says(410, BLOCKED);
     const packages = recordOf(this.sql, repo); if (!packages.length) return says(404, "There is no record of this project yet.", { missing: true });
-    return { code: 200, body: table ? csv(repo.toLowerCase(), packages) : JSON.stringify({ project: repo.toLowerCase(), note: "Dependents as resolved by deps.dev on each day, for the version that had the most. Lower bounds. Packages overlap, so never add them up.", source: "deps.dev, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), recorded by Machcone", packages }) };
+    return { code: 200, body: table ? csv(repo.toLowerCase(), packages) : JSON.stringify({ project: repo.toLowerCase(), note: "Packages that name each one directly as a dependency in any of their releases, for development too, as counted by ecosyste.ms on each day. Packages that stopped using it stay in the count. Counts overlap, so never add them up.", source: `${SOURCE} (https://packages.ecosyste.ms), recorded by Machcone`, licence: `${LICENCE} (${LICENCE_URL})`, packages }) };
   }
 
   async work(job, room) {
     const key = job.login, mine = () => this.one("SELECT 1 FROM jobs WHERE login=? AND n=? AND code IS NULL", key, job.n), set = (what, ...a) => this.jobs(`UPDATE jobs SET ${what} WHERE login=? AND n=?`, ...a, key, job.n);
     const fail = (code, error) => { this.count("failed"); set("code=?, error=?, at=?", code, error, Date.now()); this.sql.exec("DELETE FROM memo WHERE login=?", key); };
-    if (job.tries >= RULES.tries) return fail(502, "GitHub or deps.dev did not answer. Try again in ten minutes.");
+    if (job.tries >= RULES.tries) return fail(502, "GitHub or a site that knows the packages did not answer. Try again in ten minutes.");
     set("tries=tries+1"); // counted before the work, so that a run that is cut off cannot repeat for ever
     const net = this.net(key, mine, job.calls, room);
     const put = text => { if (text.length <= RULES.value) return true; fail(502, "There is more public work here than one map can hold."); };
@@ -248,6 +246,7 @@ export class Desk extends DurableObject {
       if (e instanceof Pause || (e instanceof Later && net.saved)) { set("tries=0, rounds=rounds+1");
         if ((job.rounds + 1) % RULES.rounds === 0) set("turn=(SELECT MAX(turn)+1 FROM jobs)"); }
       else if (e.status) { if (e.status === 410) this.sql.exec("UPDATE owners SET login=? WHERE id=?", e.login || key, e.id); fail(e.status, e.message); }
+      else if (e instanceof Wait) set("ready=?", e.until);
       else if (!(e instanceof Later)) { console.error("map failed", e.message); set("ready=?", Date.now() + 5000 * 2 ** job.tries); }
     }
   }
@@ -273,16 +272,33 @@ export class Desk extends DurableObject {
         try { const to = this.env.SITES_URL ? url.replace("https://", this.env.SITES_URL + "/") : url, r = await fetch(to, { redirect: "manual", signal: AbortSignal.timeout(10_000), headers: { accept: "application/json", "user-agent": "machcone (https://machcone.taiwancapex.com)" } });
           if (r.ok) v = pick(await readJson(r)) ?? null; else await r.body?.cancel(); } catch (e) { console.error("other site", new URL(url).hostname, e.name); }
         if (mine()) { this.sql.exec("INSERT OR REPLACE INTO memo VALUES(?,?,?)", login, url, JSON.stringify(v)); self.saved++; } return v; }); };
-    self.json = async (url, pick, extra = false) => {
+    self.json = async (url, pick) => {
       const old = this.one("SELECT value FROM deps WHERE url=? AND at>?", url, Date.now() - RULES.deps); if (old) return JSON.parse(old.value);
-      if (extra && self.calls >= RULES.spare) return null;
       if (over()) return null;
       return share(url, async () => { spend(); const r = await fetch(url.replace("https://api.deps.dev", this.env.DEPS_URL), { redirect: "manual", signal: AbortSignal.timeout(20_000), headers: { "user-agent": "machcone" } });
         // A refusal of this one address will not change; being asked to slow down or a fault over there will.
         if (r.status === 429 || r.status >= 500) { await r.body?.cancel(); throw new Error(`deps.dev answered ${r.status}`); }
         let v = null; if (r.ok) try { v = pick(await readJson(r)) ?? null; } catch (e) { if (!(e instanceof TooLarge)) throw e; } else await r.body?.cancel();
         this.sql.exec("INSERT OR REPLACE INTO deps VALUES(?,?,?)", url, Date.now(), JSON.stringify(v)); self.saved++; return v; }); };
+    // Counts are kept by package for everybody. This is asked even past perJob: without it the map would show nothing.
+    self.counts = async (packages, fresh = false) => { const known = new Map(), key = k => "count " + idOf(k);
+      if (!fresh) for (const k of packages) { const old = this.one("SELECT value FROM deps WHERE url=? AND at>?", key(k), Date.now() - RULES.deps); if (old) known.set(key(k), JSON.parse(old.value)); }
+      const ask = [...new Map(packages.filter(k => !known.has(key(k))).map(k => [key(k), k])).values()];
+      for (let i = 0; i < ask.length; i += BATCH) { const part = ask.slice(i, i + BATCH); spend(); const found = await this.countOf(part, fresh ? RULES.recountCounts : RULES.counts);
+        for (const k of part) { const c = found.get(idOf(k)) ?? null; known.set(key(k), c); this.sql.exec("INSERT OR REPLACE INTO deps VALUES(?,?,?)", key(k), Date.now(), JSON.stringify(c)); } self.saved++; }
+      return packages.map(k => known.get(key(k))); };
     return self;
+  }
+
+  /** One question to ecosyste.ms, within `most` in this hour. */
+  async countOf(packages, most) {
+    const now = Date.now(), hour = Math.floor(now / HOUR), rest = +(this.meta("counts-rest") || 0); if (rest > now) throw new Wait(rest);
+    const [h, used] = (this.meta("counts") || "0 0").split(" ").map(Number), c = h === hour ? used : 0; if (c >= most) throw new Wait((hour + 1) * HOUR); this.meta("counts", `${hour} ${c + 1}`);
+    const r = await fetch(`${this.env.COUNTS_URL}/api/v1/packages/bulk_lookup`, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), body: JSON.stringify({ purls: packages.map(purlOf), compact: true }),
+      headers: { "content-type": "application/json", accept: "application/json", "user-agent": "machcone (https://machcone.taiwancapex.com)" } });
+    if (r.status === 429) { await r.body?.cancel(); const s = +r.headers.get("retry-after"), until = now + Math.min(HOUR, Math.max(3 * MIN, s > 0 ? s * 1000 : 10 * MIN)); this.meta("counts-rest", until); throw new Wait(until); }
+    if (!r.ok) { await r.body?.cancel(); throw new Error(`ecosyste.ms answered ${r.status}`); }
+    return countsIn(await readJson(r));
   }
 
   async github(query, variables) {
@@ -299,7 +315,7 @@ export class Desk extends DurableObject {
   }
 }
 
-const brief = d => ({ login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: label(top(p)), system: top(p).system, total: top(p).total })) });
+const brief = d => ({ source: d.source, login: d.login, name: d.name, merged: d.merged, repos: d.repos, more: d.read < d.merged, title: headline(d), facts: facts(d), top: measured(d).slice(0, 4).map(p => ({ name: label(top(p)), system: top(p).system, total: top(p).total })) });
 const parse = t => { try { return JSON.parse(t); } catch { return null; } };
 
 /** /card/<login>.svg, /card/<owner>/<project>.svg and, as one line, /badge/<owner>/<project>.svg. GitHub fetches these for everybody from a few addresses, so they are kept at the edge for an hour. */

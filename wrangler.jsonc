@@ -10,7 +10,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/"] },
-  "vars": { "GITHUB_URL": "https://api.github.com/graphql", "DEPS_URL": "https://api.deps.dev",
+  "vars": { "GITHUB_URL": "https://api.github.com/graphql", "DEPS_URL": "https://api.deps.dev", "COUNTS_URL": "https://packages.ecosyste.ms",
     // The accounts and projects on the front page (a test compares them). Take one out of both if it opts out.
     "EXAMPLES": "sindresorhus antfu simonw tiangolo charliermarsh dtolnay BurntSushi epage cowtowncoder raphw chalk/chalk pallets/click serde-rs/serde google/gson" },
   "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
