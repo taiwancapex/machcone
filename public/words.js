@@ -26,5 +26,10 @@ export function targetFrom(text) {
 export const projectTitle = d => { const c = d.people.length, who = s(c, "person has", "people have");
   return !c ? `No merged work by a person was found in ${d.repo}` : d.read < d.merged ? `${who} work among the latest ${n(d.read)} merges in ${d.repo}` : `${d.unnamed ? "At least " : ""}${who} merged work in ${d.repo}`; };
 export const projectFacts = d => { const k = d.packages[0]; return `${s(d.merged, "pull request")} merged${k ? `, and at least ${s(k.total, "package")} depend on ${label(k)}` : ""}.`; };
+const date = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** What the record of a package says in words: where it began, and how far it has moved since. */
+export function change(entries) {
+  const a = entries[0], b = entries.at(-1), by = b.total - a.total; if (entries.length < 2) return `${n(a.total)} on ${date(a.day)}, the first entry`;
+  return `${n(a.total)} on ${date(a.day)}, ${n(b.total)} on ${date(b.day)} (${by ? (by > 0 ? "+" : "\u2212") + n(Math.abs(by)) : "no change"})`; }
 /** One dot stands for this many packages: the smallest 1, 2 or 5 times a power of ten that needs at most `most` dots. */
 export function unitFor(max, most = 600) { for (let e = 1; ; e *= 10) for (const m of [1, 2, 5]) if (max / (m * e) <= most) return m * e; }

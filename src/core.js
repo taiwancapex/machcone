@@ -81,7 +81,8 @@ async function lookUp({ system, name }, net) {
   return { base, picks, older, links };
 }
 const FEW = 50;
-async function measure({ system, name }, repo, net) {
+/** With `last`, the version that was counted last time is asked for as well, so that two counts of one package can be compared. */
+async function measure({ system, name }, repo, net, last) {
   const found = await lookUp({ system, name }, net); if (!found) return null; const { base, picks, older, links } = found;
   const same = r => r?.toLowerCase() === repo.toLowerCase();
   if (!links.some(same)) {
@@ -91,17 +92,25 @@ async function measure({ system, name }, repo, net) {
       moved ||= same(await net.gql("query($o:String!,$n:String!){repository(owner:$o,name:$n){nameWithOwner}}", { o, n }, d => d.repository?.nameWithOwner || null, true)); }
     if (!moved) return null;
   }
-  let best = null, first; // null when deps.dev has nothing about a version, which is usual for one of the last days
+  const known = new Set(); let best = null, first; // null when deps.dev has nothing about a version, which is usual for one of the last days
   const ask = async (version, extra) => { const d = await net.json(`${base}/versions/${encodeURIComponent(version)}:dependents`, j => [j.dependentCount || 0, j.directDependentCount || 0], extra);
     // Versions share dependents, so the largest one is a safe lower bound and a sum would not be.
+    if (d) known.add(version);
     if (d && (!best || d[0] > best.total)) best = { total: d[0], direct: d[1], version }; return d; };
   for (const version of picks) { const d = await ask(version); if (version === picks[0]) first = d; }
+  if (last && !picks.includes(last)) await ask(last);
   // deps.dev counts a release line at one version, often not the newest: serde 1.0.230 had 0 and 1.0.210 had 72,510. So go back from a silent newest
   // version, far only if other lines show that the package is used, since every step is a request.
   const goBack = async () => { if (system === "MAVEN") { for (const version of older.slice(0, 10)) await ask(version, true); return; }
     const used = best?.total >= 2 * FEW;
     if (!first || first[0] < FEW) for (const version of older.slice(0, used ? 30 : first ? 0 : 8)) { const d = await ask(version, true); if (d && (d[0] >= FEW || !used)) break; } };
-  return { goBack, get: () => best && { system, name, ...best } };
+  return { goBack, answered: v => known.has(v), get: () => best && { system, name, ...best } };
+}
+
+/** Counts one package of the record again. Null when the registry no longer links to the project, or when the count would be lower only because the version of last time has no answer. */
+export async function recount({ system, name, version, total }, repo, net) {
+  const m = await measure({ system, name }, repo, net, version); if (!m) return null; await m.goBack();
+  const now = m.get(); return now && (m.answered(version) || now.total >= total) ? now : null;
 }
 
 const JVM = `pom:object(expression:"HEAD:pom.xml"){...B} props:object(expression:"HEAD:gradle.properties"){...B} gradle:object(expression:"HEAD:build.gradle"){...B} kts:object(expression:"HEAD:build.gradle.kts"){...B}`;

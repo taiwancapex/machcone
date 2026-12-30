@@ -1,6 +1,6 @@
 // The whole Worker under `wrangler dev`, with a fake GitHub and a fake deps.dev.
 import test, { before, after } from "node:test"; import assert from "node:assert/strict";
-import http from "node:http"; import { spawn, execSync } from "node:child_process"; import { mkdtempSync, rmSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import net from "node:net";
+import http from "node:http"; import { spawn, execSync } from "node:child_process"; import { DatabaseSync } from "node:sqlite"; import { mkdtempSync, readdirSync, rmSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import net from "node:net";
 import { visitor } from "../src/visitor.js"; import { apart } from "../src/count.js";
 const free = () => new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -21,6 +21,8 @@ function gql(q, v) {
   const out = {}; for (const m of q.matchAll(/(r\d+):repository\(owner:"[^"]+",name:"([^"]+)"/g)) out[m[1]] = { npm: { text: JSON.stringify({ name: m[2] }) } };
   for (const m of q.matchAll(/([hr]\d+):search/g)) out[m[1]] = { nodes: [] }; return out;
 }
+// The shell is not the server: on Linux and macOS the whole process group has to end, or the port stays taken.
+const stop = () => process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : process.kill(-child.pid, "SIGKILL");
 before(async () => {
   fake = http.createServer((q, s) => { let b = ""; q.on("data", c => b += c); q.on("end", async () => {
     seen.most = Math.max(seen.most, ++seen.now); const end = (c, o, h = {}) => { seen.now--; s.writeHead(c, { "content-type": "application/json", ...h }); s.end(JSON.stringify(o)); };
@@ -36,12 +38,12 @@ before(async () => {
     end(200, { versions: ["1.0.0", "2.0.0", "3.0.0"].map((version, i) => ({ versionKey: { version }, isDefault: i === 2, publishedAt: `202${i}` })) });
   }); });
   const fp = await free(), wp = await free(); await new Promise(r => fake.listen(fp, "127.0.0.1", r)); dir = mkdtempSync(path.join(os.tmpdir(), "machcone-")); base = `http://127.0.0.1:${wp}`;
-  start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", `SITES_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
+  start = async (...more) => { child = spawn("npx wrangler dev", ["--port", wp, "--ip", "127.0.0.1", "--inspector-port", await free(), "--persist-to", `"${dir}"`, "--var", "EXAMPLES:-", "--var", `GITHUB_URL:http://127.0.0.1:${fp}/graphql`, "--var", `DEPS_URL:http://127.0.0.1:${fp}`, "--var", `SITES_URL:http://127.0.0.1:${fp}`, "--var", "GITHUB_TOKEN:test-token", ...more], { shell: true, detached: process.platform !== "win32", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   child.stdout.on("data", c => log += c); child.stderr.on("data", c => log += c);
   for (let i = 0; i < 360; i++) { try { if ((await fetch(base + "/robots.txt")).ok) return; } catch {} await wait(500); } throw new Error("wrangler did not start\n" + log); };
   await start();
 });
-after(async () => { try { process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : child.kill(); } catch {} fake.closeAllConnections(); fake.close();
+after(async () => { try { stop(); } catch {} fake.closeAllConnections(); fake.close();
   for (let i = 0; i < 20; i++) try { rmSync(dir, { recursive: true, force: true }); break; } catch { await wait(300); } });
 
 const call = async (p, body, { ip = "198.51.100.1", headers = {} } = {}) => { const r = await fetch(base + p, body === undefined ? { headers: { "cf-connecting-ip": ip } } : { method: "POST", headers: { "cf-connecting-ip": ip, origin: base, "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }); return [r.status, await r.json(), r]; };
@@ -147,10 +149,16 @@ test("a project page lists people by latest merge, also for an organisation, and
   assert.equal((await project("org/unseen"))[0], 404);
   for (const r of ["none", "secret"]) { await call("/api/map", { r: "org/" + r }, { ip }); const [c, d] = await made("org/" + r); assert.equal(c, 404); assert.match(d.error, /no public project/); }
   assert.equal((await project("org"))[0], 400); assert.equal((await call("/api/map", { r: "org/.." }, { ip }))[0], 400); assert.equal((await call("/api/map", { r: "org/lib" }, { ip, headers: { origin: "https://evil.example" } }))[0], 403); });
+test("a finished map and a project page start a record that names no person", async () => {
+  const ip = "198.51.100.95", record = (r, more = "") => fetch(`${base}/api/history?r=${r}${more}`, { headers: { "cf-connecting-ip": ip } });
+  await call("/api/map", { r: "org/kept" }, { ip }); await made("org/kept"); const r = await record("Org/Kept"), d = await r.json(); assert.equal(r.status, 200); assert.match(d.source, /CC BY 4\.0/); assert.deepEqual(d.packages.map(k => [k.system, k.name, k.entries.length, k.entries[0].total, k.entries[0].version]), [["NPM", "kept", 1, 40, "3.0.0"]]); assert.doesNotMatch(JSON.stringify(d), /member|leaver/);
+  await call("/api/map", { u: "recmap" }, { ip }); await done("recmap"); assert.equal((await record("org/recmap0")).status, 200);
+  const t = await record("org/kept", "&format=csv"); assert.match(t.headers.get("content-type"), /csv/); assert.match(t.headers.get("content-disposition"), /machcone-org-kept\.csv/); assert.match(await t.text(), /"org\/kept",npm,"kept",\d{4}-\d\d-\d\d,40,4,"3\.0\.0"/);
+  assert.equal((await record("org/none")).status, 404); assert.equal((await record("a%22b/c")).status, 400); });
 test("opting out takes a person off every project page and deletes the pages of their projects", async () => {
   const ip = "198.51.100.91"; await call("/api/map", { r: "leaver/own" }, { ip }); assert.equal((await made("leaver/own"))[0], 200);
   gists.leaver = [[1, "machcone-remove.txt"]]; assert.equal((await call("/api/opt-out", { u: "leaver", action: "remove" }, { ip }))[0], 200);
-  const [, d] = await project("org/lib"); assert.deepEqual(d.people.map(p => p.login), ["member"]); assert.equal(d.unnamed, 2); assert.doesNotMatch(JSON.stringify(d), /leaver/); assert.equal((await project("leaver/own"))[0], 410); assert.equal((await call("/api/map", { r: "leaver/other" }, { ip }))[0], 410);
+  const [, d] = await project("org/lib"); assert.deepEqual(d.people.map(p => p.login), ["member"]); assert.equal(d.unnamed, 2); assert.doesNotMatch(JSON.stringify(d), /leaver/); assert.equal((await project("leaver/own"))[0], 410); assert.equal((await call("/api/history?r=leaver/own"))[0], 410); assert.equal((await call("/api/map", { r: "leaver/other" }, { ip }))[0], 410);
   await call("/api/map", { r: "org/later" }, { ip }); assert.doesNotMatch(JSON.stringify(await made("org/later")), /"leaver"/); });
 test("a stranger cannot use the gist of an earlier opt-out", async () => { gists.alice = [[5, "machcone-remove.txt"]];
   assert.equal((await call("/api/opt-out", { u: "alice", action: "remove" }, { ip: "198.51.100.71" }))[0], 409); assert.equal((await look("alice"))[0], 200); });
@@ -173,12 +181,18 @@ test("checks for new merged work keep the map when GitHub does not answer", asyn
   const ip = "198.51.100.43"; await call("/api/map", { u: "frail" }, { ip }); await done("frail"); limited = 1; assert.equal((await call("/api/renew", { u: "frail" }, { ip }))[0], 502); limited = 0;
   assert.equal((await call("/api/renew", { u: "frail" }, { ip }))[0], 503); assert.equal((await look("frail"))[0], 200); });
 
+/** Makes the stored record eight days older while the Worker is stopped. Only one project is due, since a step counts a few packages and the next one is five minutes away. */
+function weekLater() { const at = path.join(dir, "v3/do/machcone-Desk"), db = new DatabaseSync(path.join(at, readdirSync(at).find(f => /^[0-9a-f]{64}\.sqlite$/.test(f))));
+  db.exec("UPDATE history SET day=date(day, '-8 days'); UPDATE followed SET next=CASE repo WHEN 'org/kept' THEN 1 ELSE 9e15 END; DELETE FROM meta WHERE k='recounted'"); db.close(); }
 // Last, because it starts the Worker again on the same data, as a deploy that moves RULES.since does.
 test("after a change of what maps hold, the old map stays open and its successor costs the visitor nothing", { timeout: 240000 }, async () => {
-  const [, was] = await look("alice"), at = Date.parse(was.at); assert.equal(was.old, undefined); const kill = () => process.platform === "win32" ? execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" }) : child.kill();
-  kill(); await wait(2000); await start("--var", `SINCE:${Date.now()}`); limited = 0;
+  const [, was] = await look("alice"), at = Date.parse(was.at); assert.equal(was.old, undefined); 
+  stop(); await wait(2000); weekLater(); await start("--var", `SINCE:${Date.now()}`); limited = 0;
   const ip = "198.51.100.77"; let c, d; for (let i = 0; i < 10; i++) await call("/api/map", { u: "used" + i }, { ip }); assert.equal((await call("/api/map", { u: "usedx" }, { ip }))[0], 429); await done("used9", 90000); // the test before lets GitHub rest for a minute
   [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal(d.at, was.at);
   let go; hold = new Promise(r => go = r); assert.equal((await call("/api/map", { u: "alice" }, { ip }))[0], 202);
   [c, d] = await look("alice"); assert.equal(c, 200); assert.equal(d.old, true); assert.equal((await look("alice&after=" + at))[0], 202); hold = null; go();
   for (let i = 0; i < 200 && ([c, d] = await look("alice&after=" + at))[0] === 202; i++) await wait(150); assert.equal(c, 200); assert.equal(d.old, undefined); assert.ok(Date.parse(d.at) > at); });
+test("a week later a followed package is counted again without a visitor", { timeout: 60000 }, async () => {
+  let e; for (let i = 0; i < 100; i++, await wait(300)) { e = (await call("/api/history?r=org/kept", undefined, { ip: `203.2.0.${i}` }))[1].packages[0].entries; if (e.length > 1) break; }
+  assert.equal(e.length, 2, log.slice(-800)); assert.deepEqual(e.map(x => x.total), [40, 40]); assert.equal(Date.parse(e[1].day) - Date.parse(e[0].day), 8 * 864e5); });
