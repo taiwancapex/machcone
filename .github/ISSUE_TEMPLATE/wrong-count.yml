@@ -1,0 +1,23 @@
+name: Wrong or missing count
+description: A package, project or pull request that Machcone counts wrongly or leaves out
+title: "Count: "
+body:
+  - type: input
+    id: project
+    attributes:
+      label: Project on GitHub
+      placeholder: owner/project
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package and registry
+      placeholder: requests on PyPI
+  - type: textarea
+    id: seen
+    attributes:
+      label: What Machcone shows, and what you expected
+      description: A link to a page with the right number helps most
+    validations:
+      required: true

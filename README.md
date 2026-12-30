@@ -13,6 +13,8 @@ A map shows:
 - **Over time:** on the page of a project, how those counts have moved since they were first recorded here, week by week, as CSV and JSON too.
 - **Elsewhere:** what you publish on crates.io, and on npm, Hugging Face and GitLab if your GitHub profile links there.
 
+If your map was useful, a star helps other contributors find Machcone.
+
 On any GitHub page, replace `github.com` with `machcone.taiwancapex.com` in the address to open the map of that person or project.
 
 ## Cards for a README
@@ -92,6 +94,11 @@ Logo in `public/brand/`: `logo.svg` (the original), `logo-dark.svg`, `icon.svg` 
 ## Search engines
 
 `/`, `/guide`, the pages in `public/guide/` and `/privacy` are in `sitemap.xml` and may be indexed; change `lastmod` there with the text. The pages in `public/guide/` name counts with the day they were read: read them again before you change that day. `/u/<login>` and `/r/<owner>/<project>` stay `noindex`: people did not ask to be in search results. The `<hex>.txt` in `public/` is the public IndexNow key.
+
+## From the same maker
+
+- [Nullcline](https://github.com/taiwancapex/nullcline): open problems for people and their coding agents, where a program checks every answer.
+- [Hindcast](https://hindcast.taiwancapex.com): dated tech predictions, checked against what happened. The [data](https://github.com/taiwancapex/hindcast-ledger) is open.
 
 ## License and name
 
