@@ -77,6 +77,8 @@ header:has(+main #intro:not([hidden])) form{display:none}.ask{flex-wrap:wrap;mar
 #next{padding-top:44px}#next h3{font-size:22px;margin:22px 0 4px}#pick h3{margin-top:40px}h4{font-size:18px;line-height:1.25;font-weight:600;margin:24px 0 10px}#sites .tops a{font-weight:400}#sites .tops{display:block;overflow-wrap:anywhere}#links a{margin-right:16px;overflow-wrap:anywhere;padding-block:2px;display:inline-block}#project .readme{padding-bottom:32px}
 @media(max-width:860px){.ask label{position:static;clip-path:none}}
 header nav{display:flex;gap:20px;margin-left:auto}header nav a{padding-block:6px}
+/* On a narrow phone the header stays one line; the footer has the same link. */
+@media(max-width:480px){header nav a[href^="https://github.com"]{display:none}}
 #feedback{max-width:42em;margin:0 0 28px;padding:0 0 24px;border-bottom:1px solid var(--line)}#feedback button{color:var(--ink)}#feedback form button{color:var(--water)}#feedback form{display:block}#feedback #ask{position:static;clip-path:none;margin:0;color:var(--ink);font-weight:600}
 #feedback textarea{display:block;width:100%;min-height:7em;margin:8px 0;padding:10px 12px;border:1px solid var(--soft);border-radius:3px;background:var(--land);color:var(--ink);font:inherit;resize:vertical}.answers{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}#heard{margin:0;color:var(--ink)}#heard:not(:empty){padding-block:6px}
 /* Code in a title from GitHub. On touch screens a single link is at least 28 pixels high. */
