@@ -1,5 +1,5 @@
 import { n, s, projectTitle, projectFacts, unitFor, change } from "./words.js";
-import { el, titled, svg, showTip, ECO, readme, COUNTED, dots, licence, linkButton } from "./app.js";
+import { el, titled, svg, showTip, ECO, readme, COUNTED, dots, licence, linkButton, postLinks } from "./app.js";
 const $ = s => document.querySelector(s),
   month = t => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -74,6 +74,7 @@ export function project(d, again) {
   $("#pfacts").textContent = projectFacts(d);
   $("#source").href = "https://github.com/" + d.repo;
   linkButton("#plink", `${location.origin}/r/${d.repo}`);
+  postLinks("#ppost", `${location.origin}/r/${d.repo}`, `Who builds on ${d.repo} and whose pull requests it merged, on Machcone.`);
   readme(
     "p",
     `${location.origin}/card/${d.repo}.svg`,

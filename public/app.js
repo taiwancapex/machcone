@@ -221,6 +221,7 @@ function show(d) {
           setTimeout(() => URL.revokeObjectURL(url), 5000);
         });
     linkButton("#copy", home(d.login));
+    postLinks("#post", home(d.login), `Where the merged pull requests of GitHub user ${d.login} go downstream, on Machcone.`);
   }
   readme("", `${location.origin}/card/${encodeURIComponent(d.login)}.svg`, "Where my code went", home(d.login));
   openings(d);
@@ -301,6 +302,17 @@ export function linkButton(button, link) {
     }
     setTimeout(() => (b.textContent = "Copy link"), 2000);
   };
+}
+/** Links that open the composer of another site. Nothing is posted until the visitor posts it there. */
+export function postLinks(where, link, text) {
+  const to = (name, base, values) => el("a", { href: `${base}?${new URLSearchParams(values)}`, target: "_blank", rel: "noopener" }, name);
+  $(where).replaceChildren(
+    el("span", {}, "Post to"),
+    to("X", "https://x.com/intent/post", { text, url: link }),
+    to("LinkedIn", "https://www.linkedin.com/sharing/share-offsite/", { url: link }),
+    to("Bluesky", "https://bsky.app/intent/compose", { text: `${text} ${link}` }),
+    to("Threads", "https://www.threads.net/intent/post", { text: `${text} ${link}` }),
+  );
 }
 /** Markdown to copy, and its button. */
 function offer(where, button, code) {
